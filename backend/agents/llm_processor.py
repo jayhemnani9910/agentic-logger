@@ -69,32 +69,6 @@ class LLMProcessor:
         
         return None
     
-    def classify_content(self, content: str) -> Optional[Dict[str, Any]]:
-        """Classify clipboard content"""
-        if not self.available:
-            return None
-        
-        prompt = f"""Classify this text and provide a brief description.
-
-Text: {content[:500]}
-
-Respond ONLY in JSON format:
-{{"category": "string", "description": "brief description", "confidence": 0.0-1.0}}"""
-        
-        result = self._call_ollama(prompt, temperature=0.3)
-        
-        if result:
-            try:
-                return json.loads(result)
-            except (json.JSONDecodeError, ValueError):
-                return {
-                    'category': 'text',
-                    'description': result[:100],
-                    'confidence': 0.5
-                }
-        
-        return None
-    
     def summarize_content(self, content: str, max_length: int = 150) -> Optional[str]:
         """Summarize clipboard content"""
         if not self.available:
@@ -157,11 +131,6 @@ Respond ONLY with a JSON array of tags:
         
         if not self.available:
             return result
-        
-        # Classify
-        classification = self.classify_content(content)
-        if classification:
-            result['processed']['classification'] = classification
         
         # Summarize
         summary = self.summarize_content(content)

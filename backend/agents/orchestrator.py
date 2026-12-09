@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import platform
+import queue
+import threading
 from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
@@ -53,6 +55,10 @@ class EventOrchestrator:
         self.ocr_agent = OCRAgent()
         self.llm_processor = LLMProcessor()
         self.command_logger = CommandLogger()
+
+        # Ollama can take seconds per copy, so copies are saved first and analysed here
+        self.analysis_queue: queue.Queue[Optional[int]] = queue.Queue()
+        self.analysis_thread: Optional[threading.Thread] = None
 
         self.running = False
 
@@ -122,16 +128,12 @@ class EventOrchestrator:
 
     def _clipboard_event(self, content: str, content_type: str, activity: Optional[Dict[str, Any]],
                          image_path: Optional[str] = None) -> ClipboardEvent:
-        summary, tags, embedding = self._analyse(content)
         return ClipboardEvent(
             content_type=content_type,
             raw_content=content,
             source_app=activity.get('application') if activity else None,
             source_url=activity.get('url') if activity else None,
             image_path=image_path,
-            processed_summary=summary,
-            tags=tags,
-            embedding=embedding,
             event_metadata={
                 'content': self._content_metadata(content),
                 'system': self._system_state(),
@@ -163,8 +165,9 @@ class EventOrchestrator:
         with self.app.app_context():
             self.db.session.add(event)
             self.db.session.commit()
-            print(f"   Saved {content_type}, {len(content)} chars, summary: {bool(event.processed_summary)}")
+            print(f"   Saved {content_type}, {len(content)} chars")
             self._emit('clipboard_text', event)
+            self.analysis_queue.put(event.id)
 
     def _process_image_event(self, image_data: bytes):
         """Process image clipboard event"""
@@ -189,6 +192,30 @@ class EventOrchestrator:
             self.db.session.commit()
             print(f"   Saved image, {len(extracted_text)} chars of OCR text")
             self._emit('clipboard_image', event)
+            self.analysis_queue.put(event.id)
+
+    def analyse_clipboard_event(self, event_id: int):
+        """Add summary, tags and embedding to a saved clipboard event"""
+        with self.app.app_context():
+            event = self.db.session.get(ClipboardEvent, event_id)
+            if not event or not event.raw_content:
+                return
+            summary, tags, embedding = self._analyse(event.raw_content)
+            if summary or tags or embedding:
+                event.processed_summary = summary
+                event.tags = tags
+                event.embedding = embedding
+                self.db.session.commit()
+            print(f"   Analysed event {event_id}, summary: {bool(summary)}")
+
+    def _analysis_loop(self):
+        while (event_id := self.analysis_queue.get()) is not None:
+            try:
+                self.analyse_clipboard_event(event_id)
+            except Exception as e:
+                with self.app.app_context():
+                    self.db.session.rollback()
+                print(f"   Analysis of event {event_id} failed: {e}")
 
     def _on_activity_event(self, activity_data: Dict[str, Any]):
         """Handle activity change event"""
@@ -241,6 +268,8 @@ class EventOrchestrator:
         self.running = True
         print("🚀 Event Orchestrator started")
 
+        self.analysis_thread = threading.Thread(target=self._analysis_loop, daemon=True)
+        self.analysis_thread.start()
         self.clipboard_watcher.start()
         self.activity_watcher.start()
         self.command_logger.monitor_commands(
@@ -254,6 +283,7 @@ class EventOrchestrator:
         self.clipboard_watcher.stop()
         self.activity_watcher.stop()
         self.command_logger.stop()
+        self.analysis_queue.put(None)
         print("🛑 Event Orchestrator stopped")
 
     def get_stats(self) -> Dict[str, Any]:

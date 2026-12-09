@@ -152,9 +152,10 @@ class ClipboardWatcher:
         content_hash = hashlib.md5(content_bytes).hexdigest()
 
         if content_hash != self.last_hash:
-            self.last_hash = content_hash
             if self.on_change_callback:
                 self.on_change_callback(content_data)
+            # Only after the callback succeeded, so a failed save is retried on the next check
+            self.last_hash = content_hash
     
     def _watch_loop(self):
         """Main watch loop"""
