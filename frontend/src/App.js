@@ -27,7 +27,7 @@ function App() {
       </main>
 
       <footer className="app-footer">
-        <p>© 2025 Agentic Logger | Real-time Personal Activity Tracking</p>
+        <p>© 2026 Agentic Logger | Real-time Personal Activity Tracking</p>
       </footer>
     </div>
   );
