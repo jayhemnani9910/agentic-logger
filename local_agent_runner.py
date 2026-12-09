@@ -55,6 +55,20 @@ def create_db_app(postgres_url: str) -> Flask:
     return app
 
 
+def scrub_saved_events(app: Flask, apply: bool):
+    """Print which saved events hold credentials, and replace them when apply is set"""
+    from scrub import scrub
+
+    with app.app_context():
+        found = scrub(apply=apply)
+    for kind, ids in found.items():
+        print(f"{kind}: {len(ids)} event(s) with credentials {ids[:20]}{' ...' if len(ids) > 20 else ''}")
+    if apply:
+        print("Replaced them with the placeholder.")
+    elif any(found.values()):
+        print("Nothing changed. Run ./scrub.sh --apply to replace them.")
+
+
 def main():
     """Main entry point"""
     print("🎯 Local Agent Runner for Agentic Logger")
@@ -70,6 +84,10 @@ def main():
         print("Make sure Docker containers are running:")
         print("   docker compose up -d postgres redis")
         sys.exit(1)
+
+    if '--scrub' in sys.argv:
+        scrub_saved_events(create_db_app(postgres_url), apply='--apply' in sys.argv)
+        return
 
     orchestrator = EventOrchestrator(create_db_app(postgres_url), db)
     print(f"📋 Clipboard platform: {orchestrator.clipboard_watcher.platform}")

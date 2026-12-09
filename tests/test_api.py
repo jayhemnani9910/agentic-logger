@@ -120,3 +120,40 @@ def test_other_host_names_are_refused(client):
     assert client.get('/health', headers={'Host': 'localhost:8000'}).status_code == 200
     assert client.get('/health', headers={'Host': '127.0.0.1:8000'}).status_code == 200
     assert client.get('/health', headers={'Host': 'evil.example:8000'}).status_code == 400
+
+
+def test_scrub_finds_and_replaces_saved_credentials(app, tmp_path):
+    from extensions import db
+    from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, OCRResult
+    from scrub import scrub
+
+    image = tmp_path / 'secret.png'
+    image.write_bytes(b'png')
+    with app.app_context():
+        clipboard = ClipboardEvent(raw_content='POSTGRES_PASSWORD=x', processed_summary='a password',
+                                   embedding=[1.0], image_path=str(image))
+        clean = ClipboardEvent(raw_content='plain words')
+        command = CommandEvent(command='export GITHUB_TOKEN=abc')
+        window = ActivityEvent(window_title='https://u:pw@example.com', application='Firefox')
+        db.session.add_all([clipboard, clean, command, window])
+        db.session.flush()
+        db.session.add(OCRResult(clipboard_event_id=clipboard.id, extracted_text='POSTGRES_PASSWORD=x'))
+        db.session.commit()
+        ids = clipboard.id, clean.id, command.id, window.id
+
+        dry = scrub()
+        assert db.session.get(ClipboardEvent, ids[0]).raw_content == 'POSTGRES_PASSWORD=x'
+        assert image.exists()
+
+        applied = scrub(apply=True)
+        assert dry == applied
+        assert ids[0] in applied['clipboard'] and ids[1] not in applied['clipboard']
+        assert ids[2] in applied['commands'] and ids[3] in applied['activity']
+
+        saved = db.session.get(ClipboardEvent, ids[0])
+        assert saved.raw_content == '[SENSITIVE_CONTENT_FILTERED]'
+        assert saved.processed_summary is None and saved.embedding is None and saved.image_path is None
+        assert saved.ocr_results[0].extracted_text == '[SENSITIVE_CONTENT_FILTERED]'
+        assert db.session.get(ClipboardEvent, ids[1]).raw_content == 'plain words'
+        assert db.session.get(CommandEvent, ids[2]).command == '[SENSITIVE_CONTENT_FILTERED]'
+        assert not image.exists()
