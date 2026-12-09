@@ -61,3 +61,20 @@ def test_cors_allows_only_the_dashboard(client):
 
     assert allowed.headers.get('Access-Control-Allow-Origin') == 'http://localhost:3000'
     assert 'Access-Control-Allow-Origin' not in blocked.headers
+
+
+def test_semantic_search_ranks_by_similarity(app, client, monkeypatch):
+    import search
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        db.session.add(ClipboardEvent(raw_content='near', embedding=[1.0, 0.1]))
+        db.session.add(ClipboardEvent(raw_content='far', embedding=[0.0, 1.0]))
+        db.session.commit()
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [1.0, 0.0])
+
+    response = client.post('/api/search/semantic', json={'query': 'anything'})
+
+    assert response.status_code == 200
+    assert [r['event']['content'] for r in response.get_json()['results']] == ['near', 'far']

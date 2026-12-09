@@ -8,7 +8,6 @@ import platform
 from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
-import numpy as np
 import psutil
 
 from agents.clipboard_watcher import ClipboardWatcher, ClipboardEventExtractor
@@ -255,29 +254,3 @@ class EventOrchestrator:
             'ocr_available': self.ocr_agent.tesseract_available,
             'timestamp': datetime.utcnow().isoformat()
         }
-
-    def semantic_search(self, query: str, limit: int = 20):
-        """Rank saved clipboard events by cosine similarity to the query"""
-        try:
-            query_embedding = self.llm_processor.generate_embedding(query)
-            if not query_embedding:
-                return []
-
-            events = ClipboardEvent.query.filter(
-                ClipboardEvent.embedding.isnot(None)
-            ).order_by(ClipboardEvent.timestamp.desc()).limit(1000).all()
-
-            query_vector = np.array(query_embedding)
-            results = []
-            for event in events:
-                vector = np.array(event.embedding)
-                if vector.shape != query_vector.shape:
-                    continue
-                similarity = np.dot(query_vector, vector) / (np.linalg.norm(query_vector) * np.linalg.norm(vector))
-                results.append({'event': event.to_dict(), 'similarity': float(similarity)})
-
-            results.sort(key=lambda result: result['similarity'], reverse=True)
-            return results[:limit]
-        except Exception as e:
-            print(f"Semantic search error: {e}")
-            return []

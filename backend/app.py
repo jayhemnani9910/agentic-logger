@@ -60,14 +60,6 @@ def create_app(config_name='production'):
         db.create_all()
         upgrade_schema()
 
-    # Initialize agent integration (optional - agents may not all be available)
-    try:
-        from agent_integration import init_agent_integration
-        init_agent_integration(app)
-        app.logger.info('Agent integration initialized')
-    except Exception as e:
-        app.logger.warning(f'Agent integration skipped: {e}')
-    
     return app
 
 def setup_logging(app):

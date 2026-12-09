@@ -179,25 +179,21 @@ def get_stats():
 def semantic_search():
     """Perform semantic search across clipboard events"""
     try:
-        from agent_integration import agent_integration
-        
+        from search import semantic_search as search_clipboard
+
         data = request.get_json()
         query = data.get('query')
         limit = data.get('limit', 20)
-        
+
         if not query:
             return jsonify({'error': 'Query parameter required'}), 400
-        
-        # Use orchestrator's semantic search
-        if hasattr(agent_integration, 'orchestrator') and agent_integration.orchestrator:
-            results = agent_integration.orchestrator.semantic_search(query, limit)
-            return jsonify({
-                'query': query,
-                'results': results,
-                'count': len(results)
-            }), 200
-        else:
-            return jsonify({'error': 'Orchestrator not initialized'}), 503
+
+        results = search_clipboard(query, limit)
+        return jsonify({
+            'query': query,
+            'results': results,
+            'count': len(results)
+        }), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
