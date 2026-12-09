@@ -276,8 +276,7 @@ class EventOrchestrator:
                         print(f"   Deleted {deleted} events older than {RETENTION_DAYS} days")
                 self.remove_deleted_images()
             except Exception as e:
-                with self.app.app_context():
-                    self.db.session.rollback()
+                # The failed app context already removed its session, which rolled it back
                 print(f"   Cleanup failed: {e}")
 
     def _analysis_loop(self):
@@ -285,8 +284,6 @@ class EventOrchestrator:
             try:
                 self.analyse_clipboard_event(event_id)
             except Exception as e:
-                with self.app.app_context():
-                    self.db.session.rollback()
                 print(f"   Analysis of event {event_id} failed: {e}")
 
     def _on_activity_event(self, activity_data: Dict[str, Any]):
