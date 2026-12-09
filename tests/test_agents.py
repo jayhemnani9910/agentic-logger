@@ -447,3 +447,22 @@ def _drain(orchestrator, queue_work):
     while not orchestrator.analysis_queue.empty():
         queued.append(orchestrator.analysis_queue.get())
     return queued
+
+
+def test_existing_image_folder_and_files_are_made_private(tmp_path, monkeypatch):
+    from agents import ocr_agent
+
+    folder = tmp_path / 'images'
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(folder))
+    source = tmp_path / 'copy.png'
+    source.write_bytes(b'png')
+    old = folder / (__import__('hashlib').sha256(b'png').hexdigest() + '.png')
+    old.write_bytes(b'png')
+    old.chmod(0o644)
+
+    path = ocr_agent.OCRAgent._store_image(str(source), b'png')
+
+    assert os.stat(folder).st_mode & 0o777 == 0o700
+    assert os.stat(path).st_mode & 0o777 == 0o600

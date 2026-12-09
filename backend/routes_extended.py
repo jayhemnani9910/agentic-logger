@@ -79,8 +79,8 @@ def register_extended_routes(app):
 
             image_path = getattr(event, 'image_path', None)
             db.session.delete(event)
-            db.session.flush()
-            if image_path and not ClipboardEvent.query.filter_by(image_path=image_path).first():
+            # Always queued: capture removes the file only once no event uses it
+            if image_path:
                 db.session.add(DeletedImage(path=image_path))
             db.session.commit()
             return jsonify({'success': True, 'id': event_id}), 200

@@ -429,3 +429,22 @@ def test_summary_is_not_written_over_a_scrubbed_window(app):
         assert queue.process_clipboard_event(event_id)
         saved = db.session.get(ClipboardEvent, event_id).event_metadata
         assert saved['activity']['window'] == '[SENSITIVE_CONTENT_FILTERED]' and saved['sentiment'] == {'mood': 'calm'}
+
+
+def test_scrub_drops_command_tags_and_clears_embedding(app):
+    from sqlalchemy import text
+    from extensions import db
+    from models_extended import ClipboardEvent, CommandEvent
+    from scrub import scrub
+
+    with app.app_context():
+        command = CommandEvent(command='export TOKEN=abc', event_metadata='{"command_tags": ["abc"], "shell": "zsh"}')
+        copy = ClipboardEvent(raw_content='TOKEN=abc', embedding=[1.0])
+        db.session.add_all([command, copy])
+        db.session.commit()
+        scrub(apply=True)
+
+        assert db.session.get(CommandEvent, command.id).event_metadata == '{"shell": "zsh"}'
+        raw = db.session.execute(text('SELECT embedding IS NULL FROM clipboard_events WHERE id = :id'),
+                                 {'id': copy.id}).scalar()
+        assert raw

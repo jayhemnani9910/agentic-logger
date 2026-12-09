@@ -14,6 +14,9 @@ SENSITIVE_PLACEHOLDER = "[SENSITIVE_CONTENT_FILTERED]"
 
 IMAGE_DIR = os.path.expanduser(os.getenv('IMAGE_DIR', '~/.local/share/agentic_logger/images'))
 
+# Window fields that go through the filter, as the copied text does
+WINDOW_FIELDS = ('window_title', 'application', 'url')
+
 SENSITIVE_PATTERNS = [
     re.compile(pattern, re.IGNORECASE) for pattern in (
         # Also the end of names like PGPASSWORD, POSTGRES_PASSWORD or AWS_SECRET_ACCESS_KEY;
@@ -158,11 +161,14 @@ class OCRAgent:
     @staticmethod
     def _store_image(source_path: str, image_data: bytes) -> str:
         """Copy an image to permanent storage and return its path"""
+        # Copied screenshots can hold anything: folder and files for this user only, from the first byte
         os.makedirs(IMAGE_DIR, mode=0o700, exist_ok=True)
+        os.chmod(IMAGE_DIR, 0o700)
         image_path = os.path.join(IMAGE_DIR, f"{hashlib.sha256(image_data).hexdigest()}.png")
-        shutil.copyfile(source_path, image_path)
-        # Copied screenshots can hold anything, keep them readable by this user only
-        os.chmod(image_path, 0o600)
+        fd = os.open(image_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'wb') as image, open(source_path, 'rb') as source:
+            os.fchmod(image.fileno(), 0o600)
+            shutil.copyfileobj(source, image)
         return image_path
 
     def _get_clipboard_image(self) -> Optional[bytes]:

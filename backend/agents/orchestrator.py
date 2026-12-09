@@ -17,14 +17,11 @@ from sqlalchemy import Text, cast, or_
 import images
 
 from agents.clipboard_watcher import ClipboardWatcher, ClipboardEventExtractor
-from agents.ocr_agent import OCRAgent, filter_sensitive_content, SENSITIVE_PLACEHOLDER
+from agents.ocr_agent import OCRAgent, filter_sensitive_content, SENSITIVE_PLACEHOLDER, WINDOW_FIELDS
 from agents.activity_watcher import ActivityWatcher
 from agents.command_logger import CommandLogger
 from agents.llm_processor import LLMProcessor
 from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
-
-
-WINDOW_FIELDS = ('window_title', 'application', 'url')
 
 
 def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

@@ -3,13 +3,10 @@ Re-run the credential filter over events that are already saved
 """
 import json
 
-from agents.ocr_agent import SENSITIVE_PLACEHOLDER, filter_sensitive_content
+from agents.ocr_agent import SENSITIVE_PLACEHOLDER, WINDOW_FIELDS, filter_sensitive_content
 from extensions import db
 from images import remove_deleted_images
 from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
-
-WINDOW_FIELDS = ('window_title', 'application', 'url')
-
 
 def _filtered(value):
     return filter_sensitive_content(value) if value else value
@@ -52,7 +49,8 @@ def _scrub_clipboard(event: ClipboardEvent) -> bool:
         # The summary, tags and embedding were made from the secret too
         event.raw_content = SENSITIVE_PLACEHOLDER
         event.content_type = 'text'
-        event.processed_summary = event.tags = event.embedding = None
+        event.processed_summary = event.tags = None
+        event.embedding = db.null()  # SQL NULL, not JSON null, so analysis recovery and search see it as missing
         for ocr in ocr_rows:
             ocr.extracted_text = SENSITIVE_PLACEHOLDER
         if event.image_path:
@@ -78,6 +76,10 @@ def scrub(apply: bool = False) -> dict:
             found['activity'].append(event.id)
     for event in CommandEvent.query.order_by(CommandEvent.id):
         if _scrub_fields(event, ('command',)):
+            # Tags the summary queue made from the command
+            metadata = _metadata_dict(event.event_metadata)
+            if metadata.pop('command_tags', None) is not None:
+                event.event_metadata = json.dumps(metadata)
             found['commands'].append(event.id)
 
     if not apply:
