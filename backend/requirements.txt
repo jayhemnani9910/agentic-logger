@@ -21,4 +21,4 @@ pytesseract==0.3.10
 Pillow==13.0.0
 psutil==7.2.2
 pyperclip==1.11.0
-sentence-transformers==3.3.1
+sentence-transformers==6.3.0

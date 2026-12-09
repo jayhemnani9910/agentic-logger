@@ -18,7 +18,7 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: |
-          pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -r backend/requirements.txt ruff==0.8.4
       - name: Lint
         run: ruff check --isolated --select F,E9 backend local_agent_runner.py tests
