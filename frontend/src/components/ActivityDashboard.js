@@ -39,6 +39,8 @@ const ActivityDashboard = () => {
     if (eventType === 'clipboard') setClipboardEvents((events) => events.filter(keep));
     if (eventType === 'activity') setActivityEvents((events) => events.filter(keep));
     if (eventType === 'command') setCommandEvents((events) => events.filter(keep));
+    setSearchResults((results) => results.filter((r) => !(r.type === eventType && r.id === eventId)));
+    if (eventType === 'clipboard') setSemanticResults((results) => results.filter((r) => r.event?.id !== eventId));
     setSelectedEvent(null);
   };
 
@@ -50,7 +52,8 @@ const ActivityDashboard = () => {
       setSearchResults([]);
       const response = await axios.post(`${apiUrl}/api/search/semantic`, {
         query: query,
-        limit: 20
+        limit: 20,
+        min_similarity: 0.25
       });
       if (response.data && response.data.results) {
         setSemanticResults(response.data.results);
@@ -70,12 +73,12 @@ const ActivityDashboard = () => {
     try {
       setLoading(true);
       setSemanticResults([]);
-      const response = await axios.post(`${apiUrl}/api/search/keywords`, {
-        keywords: keywords.trim().split(/\s+/),
+      const response = await axios.post(`${apiUrl}/api/search`, {
+        query: keywords.trim(),
         limit: 50
       });
-      if (response.data && response.data.results) {
-        setSearchResults(response.data.results);
+      if (response.data && response.data.data) {
+        setSearchResults(response.data.data);
         setActiveTab('search');
       }
     } catch (err) {
@@ -442,7 +445,11 @@ const ActivityDashboard = () => {
                   <h3>🧠 Semantic Results ({semanticResults.length})</h3>
                   <div className="search-results">
                     {semanticResults.map((result, idx) => (
-                      <div key={`semantic-${idx}`} className="search-result-card semantic-result">
+                      <div
+                        key={`semantic-${idx}`}
+                        className="search-result-card semantic-result"
+                        onClick={() => result.event && handleEventDetailClick('clipboard', result.event.id)}
+                      >
                         <div className="result-header">
                           <span className="result-relevance">
                             Similarity: {(result.similarity * 100).toFixed(1)}%
@@ -480,7 +487,11 @@ const ActivityDashboard = () => {
                   <h3>🔍 Keyword Results ({searchResults.length})</h3>
                   <div className="search-results">
                     {searchResults.map((result, idx) => (
-                      <div key={`keyword-${idx}`} className="search-result-card">
+                      <div
+                        key={`keyword-${idx}`}
+                        className="search-result-card"
+                        onClick={() => handleEventDetailClick(result.type, result.id)}
+                      >
                         <div className="result-header">
                           <span className="result-type">{result.type || 'Event'}</span>
                         </div>

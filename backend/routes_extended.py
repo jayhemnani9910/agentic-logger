@@ -324,19 +324,19 @@ def register_extended_routes(app):
     
     @app.route('/api/search', methods=['POST'])
     def search_events():
-        """Semantic search across all events."""
+        """Keyword search across clipboard, window and command events, newest first."""
         try:
             data = request.get_json() or {}
             query_text = data.get('query', '')
             event_types = data.get('types', ['clipboard', 'activity', 'commands'])  # Which tables to search
             limit = data.get('limit', 50)
-            hours = data.get('hours', 168)  # 1 week default
+            hours = data.get('hours')  # All time unless given
             
             if not query_text:
                 return jsonify({'success': False, 'error': 'Query text required'}), 400
             
             results = []
-            since = datetime.utcnow() - timedelta(hours=hours)
+            since = datetime.utcnow() - timedelta(hours=hours) if hours else datetime.min
             
             escaped_query = _escape_like(query_text)
 
@@ -346,8 +346,8 @@ def register_extended_routes(app):
                     (ClipboardEvent.raw_content.ilike(f'%{escaped_query}%')) |
                     (ClipboardEvent.processed_summary.ilike(f'%{escaped_query}%')) |
                     (ClipboardEvent.tags.ilike(f'%{escaped_query}%')),
-                    ClipboardEvent.created_at >= since
-                ).limit(limit).all()
+                    ClipboardEvent.timestamp >= since
+                ).order_by(ClipboardEvent.timestamp.desc()).limit(limit).all()
                 
                 for e in clipboard_results:
                     results.append({
@@ -366,8 +366,8 @@ def register_extended_routes(app):
                     (ActivityEvent.window_title.ilike(f'%{escaped_query}%')) |
                     (ActivityEvent.application.ilike(f'%{escaped_query}%')) |
                     (ActivityEvent.url.ilike(f'%{escaped_query}%')),
-                    ActivityEvent.created_at >= since
-                ).limit(limit).all()
+                    ActivityEvent.timestamp >= since
+                ).order_by(ActivityEvent.timestamp.desc()).limit(limit).all()
                 
                 for e in activity_results:
                     results.append({
@@ -384,8 +384,8 @@ def register_extended_routes(app):
             if 'commands' in event_types:
                 command_results = CommandEvent.query.filter(
                     CommandEvent.command.ilike(f'%{escaped_query}%'),
-                    CommandEvent.created_at >= since
-                ).limit(limit).all()
+                    CommandEvent.timestamp >= since
+                ).order_by(CommandEvent.timestamp.desc()).limit(limit).all()
                 
                 for e in command_results:
                     results.append({

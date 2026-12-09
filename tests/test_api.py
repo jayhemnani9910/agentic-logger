@@ -251,3 +251,40 @@ def test_old_events_are_removed_after_retention_days(app, tmp_path, monkeypatch)
         assert CommandEvent.query.filter_by(command='old ls').count() == 0
         assert ActivityEvent.query.filter_by(application='Old').count() == 0
     assert not image.exists()
+
+
+def test_keyword_search_covers_all_types_and_old_events(app, client):
+    from datetime import datetime, timedelta
+    from extensions import db
+    from models_extended import ActivityEvent, ClipboardEvent, CommandEvent
+
+    old = datetime.utcnow() - timedelta(days=60)
+    with app.app_context():
+        db.session.add_all([
+            ClipboardEvent(raw_content='zebra notes', timestamp=old),
+            ActivityEvent(application='Zebra Browser', window_title='zebra', timestamp=datetime.utcnow()),
+            CommandEvent(command='grep zebra file.txt', timestamp=datetime.utcnow() - timedelta(hours=1)),
+        ] + [ClipboardEvent(raw_content=f'zebra {i}', timestamp=old - timedelta(days=i)) for i in range(1, 4)])
+        db.session.commit()
+
+    response = client.post('/api/search', json={'query': 'zebra', 'limit': 3})
+    data = response.get_json()['data']
+
+    assert [r['type'] for r in data] == ['activity', 'command', 'clipboard']
+    assert data[2]['summary'] == 'zebra notes'
+
+
+def test_semantic_search_drops_results_below_min_similarity(app, client, monkeypatch):
+    import search
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        db.session.add(ClipboardEvent(raw_content='close match', embedding=[0.0, 0.0, 1.0]))
+        db.session.add(ClipboardEvent(raw_content='unrelated', embedding=[0.0, 1.0, 0.0]))
+        db.session.commit()
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [0.0, 0.1, 1.0])
+
+    response = client.post('/api/search/semantic', json={'query': 'anything', 'min_similarity': 0.25})
+
+    assert [r['event']['content'] for r in response.get_json()['results']] == ['close match']

@@ -188,11 +188,12 @@ def semantic_search():
         data = request.get_json()
         query = data.get('query')
         limit = data.get('limit', 20)
+        min_similarity = float(data.get('min_similarity', 0))
 
         if not query:
             return jsonify({'error': 'Query parameter required'}), 400
 
-        results = search_clipboard(query, limit)
+        results = search_clipboard(query, limit, min_similarity)
         return jsonify({
             'query': query,
             'results': results,
