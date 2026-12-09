@@ -7,20 +7,23 @@ cd "$(dirname "$0")"
 PAUSE_FILE="$HOME/.local/share/agentic_logger/paused"
 case "$1" in
     pause) mkdir -p "$(dirname "$PAUSE_FILE")" && touch "$PAUSE_FILE" && echo "Capture paused"; exit 0 ;;
-    resume) rm -f "$PAUSE_FILE" && echo "Capture resumed"; exit 0 ;;
+    # Wait one check of every watcher first, so whatever was copied while paused is seen as paused
+    resume) echo "Resuming in 6 seconds..."; sleep 6; rm -f "$PAUSE_FILE" && echo "Capture resumed"; exit 0 ;;
 esac
 
-if [ ! -x .venv/bin/python ]; then
-    echo "First run: installing capture dependencies (a few minutes)..."
+# First run, or requirements changed since the last install
+if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed ]; then
+    echo "Installing capture dependencies (a few minutes the first time)..."
     if command -v uv &> /dev/null; then
-        uv venv --python 3.11 .venv
+        [ -x .venv/bin/python ] || uv venv --python 3.11 .venv
         PIP=(uv pip install --python .venv/bin/python)
     else
-        python3.11 -m venv .venv
+        [ -x .venv/bin/python ] || python3.11 -m venv .venv
         PIP=(.venv/bin/pip install)
     fi
     "${PIP[@]}" torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
     "${PIP[@]}" -r backend/requirements.txt
+    touch .venv/.installed
 fi
 
 exec .venv/bin/python local_agent_runner.py

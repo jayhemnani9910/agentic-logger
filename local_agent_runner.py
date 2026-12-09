@@ -9,6 +9,7 @@ Usage:
 import os
 import sys
 import time
+from urllib.parse import quote
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -17,8 +18,10 @@ sys.path.append(os.path.join(ROOT, 'backend'))
 
 try:
     from dotenv import load_dotenv
-    # Before the agent imports, which read OLLAMA_*, IMAGE_DIR and the rest at import time
-    load_dotenv(os.path.join(ROOT, '.env'))
+    # Before the agent imports, which read OLLAMA_*, IMAGE_DIR and the rest at import time;
+    # only when run, so importing this file (as the tests do) never reads a real .env
+    if __name__ == '__main__':
+        load_dotenv(os.path.join(ROOT, '.env'))
 
     import psycopg2
     from flask import Flask
@@ -36,7 +39,7 @@ def database_url() -> str:
     url = os.getenv('POSTGRES_URL')
     if not url:
         password = os.getenv('POSTGRES_PASSWORD', 'postgres')
-        return f'postgresql://postgres:{password}@localhost:5432/agentic_logger'
+        return f'postgresql://postgres:{quote(password, safe="")}@localhost:5432/agentic_logger'
     # Older setup.sh wrote the container's host name, which only resolves inside Docker
     return url.replace('@postgres:', '@localhost:')
 

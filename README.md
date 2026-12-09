@@ -36,7 +36,7 @@ Capture runs on your machine, outside Docker, so it can see your desktop. Needs 
 
 The first run installs its dependencies, which takes a few minutes. Copy something, run a command, then open the dashboard.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after. Nothing copied or opened in between is saved, and a pause lasts across restarts. Shell commands are skipped when capture reads them from history, so with bash set up `history -a` as shown below, or commands typed during a pause can be saved when the shell exits later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, and a pause lasts across restarts. Shell commands are skipped when capture reads them from history, so with bash set up `history -a` as shown below, or commands typed during a pause can be saved when the shell exits later.
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 

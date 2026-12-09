@@ -31,3 +31,8 @@ def test_container_host_name_is_reached_through_localhost(monkeypatch):
 def test_explicit_url_is_kept(monkeypatch):
     monkeypatch.setenv('POSTGRES_URL', 'postgresql://me:pw@db.local:6543/logs')
     assert database_url() == 'postgresql://me:pw@db.local:6543/logs'
+
+
+def test_password_with_url_characters_is_encoded(monkeypatch):
+    monkeypatch.setenv('POSTGRES_PASSWORD', 'p@ss/w:rd')
+    assert database_url() == 'postgresql://postgres:p%40ss%2Fw%3Ard@localhost:5432/agentic_logger'
