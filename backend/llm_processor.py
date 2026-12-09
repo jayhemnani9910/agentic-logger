@@ -254,6 +254,9 @@ class ProcessingQueue:
         self.db = db
         self.processor = OllamaProcessor(ollama_url=ollama_url)
         self.logger = logging.getLogger(__name__)
+        # Events that failed are skipped until restart, so they do not block newer ones
+        self.failed_clipboard_ids: set[int] = set()
+        self.failed_command_ids: set[int] = set()
     
     def process_clipboard_event(self, event_id: int) -> bool:
         """
@@ -372,19 +375,23 @@ class ProcessingQueue:
         try:
             if event_type in ('clipboard', 'all'):
                 # Find unprocessed clipboard events
-                unprocessed = _unprocessed_clipboard_query().limit(limit).all()
+                unprocessed = _unprocessed_clipboard_query().filter(
+                    ClipboardEvent.id.notin_(self.failed_clipboard_ids)
+                ).limit(limit).all()
                 
                 for event in unprocessed:
                     if self.process_clipboard_event(event.id):
                         stats['processed'] += 1
                     else:
                         stats['failed'] += 1
+                        self.failed_clipboard_ids.add(event.id)
             
             if event_type in ('command', 'all'):
                 # Find command events without tags
                 unprocessed = CommandEvent.query.filter(
                     (CommandEvent.event_metadata == None) |
-                    CommandEvent.event_metadata.notlike('%"command_tags"%')
+                    CommandEvent.event_metadata.notlike('%"command_tags"%'),
+                    CommandEvent.id.notin_(self.failed_command_ids)
                 ).order_by(CommandEvent.id).limit(limit).all()
                 
                 for event in unprocessed:
@@ -392,8 +399,10 @@ class ProcessingQueue:
                         stats['processed'] += 1
                     else:
                         stats['failed'] += 1
+                        self.failed_command_ids.add(event.id)
         
         except Exception as e:
+            self.db.session.rollback()
             self.logger.error(f'Batch processing error: {e}')
         
         return stats
@@ -433,6 +442,7 @@ def start_background_processor(app, db, ollama_url: str = OLLAMA_URL, interval: 
                     time.sleep(interval)
                 
                 except Exception as e:
+                    db.session.rollback()
                     logger.error(f'Background processor error: {e}')
                     time.sleep(interval)
     

@@ -85,3 +85,24 @@ def test_timestamps_are_marked_as_utc(client):
 
     event = client.get('/api/events?task_id=utc').get_json()['events'][0]
     assert event['timestamp'].endswith('Z')
+
+
+def test_failed_summaries_do_not_block_newer_events(app):
+    from extensions import db
+    from llm_processor import ProcessingQueue
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        db.session.query(ClipboardEvent).delete()
+        db.session.add_all([ClipboardEvent(raw_content=f'note {n}') for n in range(3)])
+        db.session.commit()
+        queue = ProcessingQueue(db)
+        queue.processor.generate_summary = lambda content, content_type: '' if content == 'note 0' else 'sum'
+        queue.processor.extract_tags = lambda content, summary: []
+        queue.processor.analyze_sentiment = lambda content: {}
+
+        first = queue.process_unprocessed_events(limit=1)
+        second = queue.process_unprocessed_events(limit=1)
+
+        assert first == {'processed': 0, 'failed': 1, 'skipped': 0}
+        assert second == {'processed': 1, 'failed': 0, 'skipped': 0}
