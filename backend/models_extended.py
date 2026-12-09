@@ -118,3 +118,12 @@ class OCRResult(db.Model):
     confidence = db.Column(Float)
     timestamp = db.Column(DateTime, default=datetime.utcnow, index=True)
     created_at = db.Column(DateTime, default=datetime.utcnow)
+
+
+class DeletedImage(db.Model):
+    """Image file of a deleted event, removed from disk by the capture process that owns the folder"""
+    __tablename__ = 'deleted_images'
+
+    id = db.Column(Integer, primary_key=True)
+    path = db.Column(String(500), nullable=False)
+    created_at = db.Column(DateTime, default=datetime.utcnow)

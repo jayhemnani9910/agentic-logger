@@ -70,6 +70,13 @@ CREATE TABLE IF NOT EXISTS ocr_results (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Image files of deleted events, removed by the capture process
+CREATE TABLE IF NOT EXISTS deleted_images (
+    id SERIAL PRIMARY KEY,
+    path VARCHAR(500) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Create indexes
 CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_events_agent_id ON events(agent_id);

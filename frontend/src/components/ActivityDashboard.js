@@ -33,6 +33,15 @@ const ActivityDashboard = () => {
     setSelectedEvent(null);
   };
 
+  // Drop a deleted event from every list it may be in
+  const handleEventDeleted = (eventType, eventId) => {
+    const keep = (event) => event.id !== eventId;
+    if (eventType === 'clipboard') setClipboardEvents((events) => events.filter(keep));
+    if (eventType === 'activity') setActivityEvents((events) => events.filter(keep));
+    if (eventType === 'command') setCommandEvents((events) => events.filter(keep));
+    setSelectedEvent(null);
+  };
+
   // Semantic search function
   const handleSemanticSearch = async (query) => {
     if (!query.trim()) return;
@@ -505,6 +514,7 @@ const ActivityDashboard = () => {
           eventId={selectedEvent.eventId}
           eventType={selectedEvent.eventType}
           onClose={handleCloseModal}
+          onDeleted={handleEventDeleted}
         />
       )}
     </div>

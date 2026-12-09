@@ -80,6 +80,7 @@ Search in two ways from the dashboard. Press Enter to search by meaning, or Shif
 
 - Nothing leaves your machine. Summaries use your local Ollama, and embeddings run locally after a one-time model download.
 - Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password copied from a password manager is **not** caught.
+- Delete any event from its detail view. Its image file is removed by the capture process within a minute.
 - After the filter learns a new pattern, `./scrub.sh` lists saved events it would now catch, and `./scrub.sh --apply` replaces them, with their summaries, embeddings and images.
 - All ports are published on `127.0.0.1` only, and the API answers only to `localhost` and `127.0.0.1`, so a web page cannot reach it through DNS rebinding. The API has no login, so do not expose it to a network.
 

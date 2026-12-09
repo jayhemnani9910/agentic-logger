@@ -157,3 +157,63 @@ def test_scrub_finds_and_replaces_saved_credentials(app, tmp_path):
         assert db.session.get(ClipboardEvent, ids[1]).raw_content == 'plain words'
         assert db.session.get(CommandEvent, ids[2]).command == '[SENSITIVE_CONTENT_FILTERED]'
         assert not image.exists()
+
+
+def test_delete_event_and_its_image(app, client, tmp_path, monkeypatch):
+    from agents import ocr_agent
+    from agents.orchestrator import EventOrchestrator
+    from extensions import db
+    from models_extended import ClipboardEvent, CommandEvent, OCRResult
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    image = tmp_path / 'shared.png'
+    image.write_bytes(b'png')
+    with app.app_context():
+        first = ClipboardEvent(raw_content='one', image_path=str(image))
+        second = ClipboardEvent(raw_content='two', image_path=str(image))
+        command = CommandEvent(command='ls')
+        db.session.add_all([first, second, command])
+        db.session.flush()
+        db.session.add(OCRResult(clipboard_event_id=first.id, extracted_text='one'))
+        db.session.commit()
+        ids = first.id, second.id, command.id
+
+    monkeypatch.delenv('DISPLAY', raising=False)
+    monkeypatch.delenv('WAYLAND_DISPLAY', raising=False)
+    capture = EventOrchestrator(app, db)
+
+    assert client.delete(f'/api/clipboard/{ids[0]}').status_code == 200
+    assert client.get(f'/api/clipboard/{ids[0]}/details').status_code == 404
+    assert client.get(f'/api/ocr/{ids[0]}').get_json()['data'] == []
+    capture.remove_deleted_images()
+    assert image.exists()
+
+    assert client.delete(f'/api/clipboard/{ids[1]}').status_code == 200
+    capture.remove_deleted_images()
+    assert not image.exists()
+
+    assert client.delete(f'/api/commands/{ids[2]}').status_code == 200
+    assert client.delete(f'/api/commands/{ids[2]}').status_code == 404
+    assert client.delete('/api/nothing/1').status_code == 404
+
+
+def test_image_outside_the_image_folder_is_never_removed(app, tmp_path, monkeypatch):
+    from agents import ocr_agent
+    from agents.orchestrator import EventOrchestrator
+    from extensions import db
+    from models_extended import DeletedImage
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path / 'images'))
+    outside = tmp_path / 'keep.png'
+    outside.write_bytes(b'png')
+    with app.app_context():
+        db.session.add(DeletedImage(path=str(outside)))
+        db.session.commit()
+
+    monkeypatch.delenv('DISPLAY', raising=False)
+    monkeypatch.delenv('WAYLAND_DISPLAY', raising=False)
+    EventOrchestrator(app, db).remove_deleted_images()
+
+    assert outside.exists()
+    with app.app_context():
+        assert DeletedImage.query.count() == 0

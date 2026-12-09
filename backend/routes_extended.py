@@ -17,13 +17,13 @@ import json
 
 try:
     from models_extended import (
-        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult
+        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult, DeletedImage
     )
     from models import db
     from extensions import utc_iso
 except ImportError:
     from .models_extended import (
-        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult
+        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult, DeletedImage
     )
     from .models import db
     from .extensions import utc_iso
@@ -65,6 +65,28 @@ def _content_icon(content_analysis):
 
 def register_extended_routes(app):
     """Register all extended routes."""
+
+    @app.route('/api/<kind>/<int:event_id>', methods=['DELETE'])
+    def delete_event(kind, event_id):
+        """Delete one captured event, its OCR results and, once unused, its image file."""
+        model = {'clipboard': ClipboardEvent, 'activity': ActivityEvent, 'commands': CommandEvent}.get(kind)
+        if model is None:
+            return jsonify({'success': False, 'error': 'Not found'}), 404
+        try:
+            event = db.session.get(model, event_id)
+            if not event:
+                return jsonify({'success': False, 'error': 'Event not found'}), 404
+
+            image_path = getattr(event, 'image_path', None)
+            db.session.delete(event)
+            db.session.flush()
+            if image_path and not ClipboardEvent.query.filter_by(image_path=image_path).first():
+                db.session.add(DeletedImage(path=image_path))
+            db.session.commit()
+            return jsonify({'success': True, 'id': event_id}), 200
+        except Exception as e:
+            db.session.rollback()
+            return jsonify({'success': False, 'error': str(e)}), 500
     
     @app.route('/api/clipboard', methods=['GET'])
     def get_clipboard_events():

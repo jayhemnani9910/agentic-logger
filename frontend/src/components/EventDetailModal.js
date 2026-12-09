@@ -4,11 +4,14 @@ import './EventDetailModal.css';
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-const EventDetailModal = ({ eventId, eventType, onClose }) => {
+const API_KINDS = { clipboard: 'clipboard', activity: 'activity', command: 'commands' };
+
+const EventDetailModal = ({ eventId, eventType, onClose, onDeleted }) => {
   const [eventData, setEventData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 
@@ -64,6 +67,20 @@ const EventDetailModal = ({ eventId, eventType, onClose }) => {
   }
 
   const data = eventData;
+
+  // First click asks, second click deletes
+  const handleDelete = async () => {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    try {
+      await axios.delete(`${apiUrl}/api/${API_KINDS[eventType]}/${eventId}`);
+      onDeleted(eventType, eventId);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
   const formatTime = (isoString) => {
     if (!isoString) return 'N/A';
     const date = new Date(isoString);
@@ -320,6 +337,9 @@ const EventDetailModal = ({ eventId, eventType, onClose }) => {
           <div className="modal-timestamp">
             {formatTime(data.timestamp || data.created_at)}
           </div>
+          <button className={`modal-delete ${confirmDelete ? 'confirm' : ''}`} onClick={handleDelete}>
+            {confirmDelete ? 'Click again to delete' : '🗑️ Delete'}
+          </button>
           <button className="modal-close" onClick={onClose}>✕</button>
         </div>
 

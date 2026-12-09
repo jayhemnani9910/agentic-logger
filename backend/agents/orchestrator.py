@@ -13,11 +13,12 @@ from typing import Any, Dict, Optional, Tuple
 import psutil
 
 from agents.clipboard_watcher import ClipboardWatcher, ClipboardEventExtractor
+from agents import ocr_agent
 from agents.ocr_agent import OCRAgent, filter_sensitive_content, SENSITIVE_PLACEHOLDER
 from agents.activity_watcher import ActivityWatcher
 from agents.command_logger import CommandLogger
 from agents.llm_processor import LLMProcessor
-from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, OCRResult
+from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
 
 
 WINDOW_FIELDS = ('window_title', 'application', 'url')
@@ -59,6 +60,7 @@ class EventOrchestrator:
         # Ollama can take seconds per copy, so copies are saved first and analysed here
         self.analysis_queue: queue.Queue[Optional[int]] = queue.Queue()
         self.analysis_thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
 
         self.running = False
 
@@ -208,6 +210,25 @@ class EventOrchestrator:
                 self.db.session.commit()
             print(f"   Analysed event {event_id}, summary: {bool(summary)}")
 
+    def remove_deleted_images(self):
+        """Remove image files of events deleted through the API, which cannot reach this folder"""
+        image_dir = os.path.realpath(ocr_agent.IMAGE_DIR)
+        with self.app.app_context():
+            for deleted in DeletedImage.query.all():
+                path = os.path.realpath(deleted.path)
+                still_used = ClipboardEvent.query.filter_by(image_path=deleted.path).first()
+                if not still_used and path.startswith(image_dir + os.sep) and os.path.exists(path):
+                    os.remove(path)
+                self.db.session.delete(deleted)
+            self.db.session.commit()
+
+    def _cleanup_loop(self):
+        while not self._stop_event.wait(30):
+            try:
+                self.remove_deleted_images()
+            except Exception as e:
+                print(f"   Removing deleted images failed: {e}")
+
     def _analysis_loop(self):
         while (event_id := self.analysis_queue.get()) is not None:
             try:
@@ -270,6 +291,8 @@ class EventOrchestrator:
 
         self.analysis_thread = threading.Thread(target=self._analysis_loop, daemon=True)
         self.analysis_thread.start()
+        self._stop_event.clear()
+        threading.Thread(target=self._cleanup_loop, daemon=True).start()
         self.clipboard_watcher.start()
         self.activity_watcher.start()
         self.command_logger.monitor_commands(
@@ -284,6 +307,7 @@ class EventOrchestrator:
         self.activity_watcher.stop()
         self.command_logger.stop()
         self.analysis_queue.put(None)
+        self._stop_event.set()
         print("🛑 Event Orchestrator stopped")
 
     def get_stats(self) -> Dict[str, Any]:
