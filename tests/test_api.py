@@ -217,3 +217,37 @@ def test_image_outside_the_image_folder_is_never_removed(app, tmp_path, monkeypa
     assert outside.exists()
     with app.app_context():
         assert DeletedImage.query.count() == 0
+
+
+def test_old_events_are_removed_after_retention_days(app, tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    from agents import ocr_agent
+    from agents.orchestrator import EventOrchestrator
+    from extensions import db
+    from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, OCRResult
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    image = tmp_path / 'old.png'
+    image.write_bytes(b'png')
+    old = datetime.utcnow() - timedelta(days=31)
+    with app.app_context():
+        old_copy = ClipboardEvent(raw_content='old', image_path=str(image), timestamp=old)
+        new_copy = ClipboardEvent(raw_content='new')
+        db.session.add_all([old_copy, new_copy, CommandEvent(command='old ls', timestamp=old),
+                            ActivityEvent(application='Old', timestamp=old)])
+        db.session.flush()
+        db.session.add(OCRResult(clipboard_event_id=old_copy.id, extracted_text='old'))
+        db.session.commit()
+        old_id, new_id = old_copy.id, new_copy.id
+
+    monkeypatch.delenv('DISPLAY', raising=False)
+    monkeypatch.delenv('WAYLAND_DISPLAY', raising=False)
+    assert EventOrchestrator(app, db).remove_old_events(30) == 3
+
+    with app.app_context():
+        assert db.session.get(ClipboardEvent, old_id) is None
+        assert db.session.get(ClipboardEvent, new_id) is not None
+        assert OCRResult.query.filter_by(clipboard_event_id=old_id).count() == 0
+        assert CommandEvent.query.filter_by(command='old ls').count() == 0
+        assert ActivityEvent.query.filter_by(application='Old').count() == 0
+    assert not image.exists()

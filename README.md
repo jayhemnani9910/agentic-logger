@@ -97,6 +97,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional.
 | `CORS_ORIGINS` | `http://localhost:3000` and `http://127.0.0.1:3000` | Pages allowed to call the API |
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
 | `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept |
+| `RETENTION_DAYS` | `0` (keep everything) | Capture deletes events and images older than this many days |
 
 ## API
 

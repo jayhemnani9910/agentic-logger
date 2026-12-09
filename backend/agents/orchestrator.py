@@ -7,7 +7,8 @@ import os
 import platform
 import queue
 import threading
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Tuple
 
 import psutil
@@ -30,6 +31,10 @@ def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         return window
     return {**window, **{field: filter_sensitive_content(window[field])
                          for field in WINDOW_FIELDS if window.get(field)}}
+
+
+# Events older than this many days are deleted; 0 keeps everything
+RETENTION_DAYS = int(os.getenv('RETENTION_DAYS', '0'))
 
 
 class EventOrchestrator:
@@ -222,12 +227,37 @@ class EventOrchestrator:
                 self.db.session.delete(deleted)
             self.db.session.commit()
 
+    def remove_old_events(self, days: int) -> int:
+        """Delete events older than days, and their images once unused. Returns how many were deleted."""
+        cutoff = datetime.utcnow() - timedelta(days=days)
+        deleted = 0
+        with self.app.app_context():
+            old_images = {path for (path,) in self.db.session.query(ClipboardEvent.image_path).filter(
+                ClipboardEvent.timestamp < cutoff, ClipboardEvent.image_path.isnot(None))}
+            # One by one for clipboard, so OCR rows go with them through the ORM cascade
+            for event in ClipboardEvent.query.filter(ClipboardEvent.timestamp < cutoff):
+                self.db.session.delete(event)
+                deleted += 1
+            for model in (ActivityEvent, CommandEvent):
+                deleted += model.query.filter(model.timestamp < cutoff).delete(synchronize_session=False)
+            self.db.session.add_all(DeletedImage(path=path) for path in old_images)
+            self.db.session.commit()
+        self.remove_deleted_images()
+        return deleted
+
     def _cleanup_loop(self):
+        last_retention = 0.0
         while not self._stop_event.wait(30):
             try:
+                if RETENTION_DAYS > 0 and time.monotonic() - last_retention > 3600:
+                    last_retention = time.monotonic()
+                    if deleted := self.remove_old_events(RETENTION_DAYS):
+                        print(f"   Deleted {deleted} events older than {RETENTION_DAYS} days")
                 self.remove_deleted_images()
             except Exception as e:
-                print(f"   Removing deleted images failed: {e}")
+                with self.app.app_context():
+                    self.db.session.rollback()
+                print(f"   Cleanup failed: {e}")
 
     def _analysis_loop(self):
         while (event_id := self.analysis_queue.get()) is not None:
