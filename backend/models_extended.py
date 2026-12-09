@@ -3,8 +3,10 @@ Extended SQLAlchemy Models for Activity Logger
 """
 try:
     from models import db
+    from extensions import utc_iso
 except ImportError:
     from .models import db
+    from .extensions import utc_iso
 
 from datetime import datetime
 from sqlalchemy import String, Text, DateTime, Integer, Float, ForeignKey, JSON, text
@@ -51,7 +53,7 @@ class ClipboardEvent(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': utc_iso(self.timestamp),
             'content_type': self.content_type,
             'content': self.raw_content[:500] if self.raw_content else '',
             'app': self.source_app,
@@ -76,7 +78,7 @@ class ActivityEvent(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': utc_iso(self.timestamp),
             'window_title': self.window_title,
             'application': self.application,
             'url': self.url,
@@ -99,7 +101,7 @@ class CommandEvent(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': utc_iso(self.timestamp),
             'command': self.command,
             'user': self.user_name,
             'exit_code': self.exit_code,

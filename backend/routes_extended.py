@@ -20,11 +20,13 @@ try:
         ClipboardEvent, ActivityEvent, CommandEvent, OCRResult
     )
     from models import db
+    from extensions import utc_iso
 except ImportError:
     from .models_extended import (
         ClipboardEvent, ActivityEvent, CommandEvent, OCRResult
     )
     from .models import db
+    from .extensions import utc_iso
 
 
 def _escape_like(s):
@@ -131,7 +133,7 @@ def register_extended_routes(app):
 
                 data.append({
                     'id': e.id,
-                    'timestamp': e.timestamp.isoformat() if e.timestamp else None,
+                    'timestamp': utc_iso(e.timestamp),
                     'content_type': e.content_type,
                     'raw_content': e.raw_content[:200] if e.raw_content else None,
                     'source_app': e.source_app,
@@ -140,7 +142,7 @@ def register_extended_routes(app):
                     'tags': e.tags.split(',') if e.tags else [],
                     'has_image': bool(e.image_path),
                     'ocr_count': len(e.ocr_results) if hasattr(e, 'ocr_results') else 0,
-                    'created_at': e.created_at.isoformat() if e.created_at else None,
+                    'created_at': utc_iso(e.created_at),
                     'event_metadata': {
                         'content_icon': _content_icon(content_analysis),
                         'content_length': content_analysis.get('content_length', 0),
@@ -205,11 +207,11 @@ def register_extended_routes(app):
 
                 data.append({
                     'id': e.id,
-                    'timestamp': e.timestamp.isoformat() if e.timestamp else None,
+                    'timestamp': utc_iso(e.timestamp),
                     'window_title': e.window_title,
                     'application': e.application,
                     'url': e.url,
-                    'created_at': e.created_at.isoformat() if e.created_at else None,
+                    'created_at': utc_iso(e.created_at),
                     'system_state': {
                         'cpu_percent': system_state.get('cpu_percent'),
                         'memory_percent': system_state.get('memory_percent')
@@ -270,13 +272,13 @@ def register_extended_routes(app):
 
                 data.append({
                     'id': e.id,
-                    'timestamp': e.timestamp.isoformat() if e.timestamp else None,
+                    'timestamp': utc_iso(e.timestamp),
                     'command': e.command,
                     'user': e.user_name,
                     'working_dir': e.working_directory,
                     'exit_code': e.exit_code,
                     'success': None if e.exit_code is None else e.exit_code == 0,
-                    'created_at': e.created_at.isoformat() if e.created_at else None,
+                    'created_at': utc_iso(e.created_at),
                     'system_state': {
                         'cpu_percent': system_state.get('cpu_percent'),
                         'memory_percent': system_state.get('memory_percent')
@@ -329,7 +331,7 @@ def register_extended_routes(app):
                     results.append({
                         'type': 'clipboard',
                         'id': e.id,
-                        'timestamp': e.timestamp.isoformat() if e.timestamp else None,
+                        'timestamp': utc_iso(e.timestamp),
                         'title': f"{e.content_type}: {e.source_app or 'Unknown'}",
                         'summary': e.processed_summary or e.raw_content[:100],
                         'tags': e.tags.split(',') if e.tags else [],
@@ -349,7 +351,7 @@ def register_extended_routes(app):
                     results.append({
                         'type': 'activity',
                         'id': e.id,
-                        'timestamp': e.timestamp.isoformat() if e.timestamp else None,
+                        'timestamp': utc_iso(e.timestamp),
                         'title': e.application,
                         'summary': e.window_title,
                         'tags': [e.application],
@@ -367,7 +369,7 @@ def register_extended_routes(app):
                     results.append({
                         'type': 'command',
                         'id': e.id,
-                        'timestamp': e.timestamp.isoformat() if e.timestamp else None,
+                        'timestamp': utc_iso(e.timestamp),
                         'title': 'Shell Command',
                         'summary': e.command,
                         'tags': [f"exit:{e.exit_code}"] if e.exit_code is not None else [],
@@ -466,8 +468,8 @@ def register_extended_routes(app):
             return jsonify({
                 'success': True,
                 'id': event.id,
-                'timestamp': event.timestamp.isoformat() if event.timestamp else None,
-                'created_at': event.created_at.isoformat() if event.created_at else None,
+                'timestamp': utc_iso(event.timestamp),
+                'created_at': utc_iso(event.created_at),
                 'basic': {
                     'content_type': event.content_type,
                     'source_app': event.source_app,
@@ -524,8 +526,8 @@ def register_extended_routes(app):
             return jsonify({
                 'success': True,
                 'id': event.id,
-                'timestamp': event.timestamp.isoformat() if event.timestamp else None,
-                'created_at': event.created_at.isoformat() if event.created_at else None,
+                'timestamp': utc_iso(event.timestamp),
+                'created_at': utc_iso(event.created_at),
                 'basic': {
                     'window_title': event.window_title,
                     'application': event.application,
@@ -565,8 +567,8 @@ def register_extended_routes(app):
             return jsonify({
                 'success': True,
                 'id': event.id,
-                'timestamp': event.timestamp.isoformat() if event.timestamp else None,
-                'created_at': event.created_at.isoformat() if event.created_at else None,
+                'timestamp': utc_iso(event.timestamp),
+                'created_at': utc_iso(event.created_at),
                 'basic': {
                     'command': event.command,
                     'user': event.user_name,
@@ -608,7 +610,7 @@ def register_extended_routes(app):
                     'id': r.id,
                     'extracted_text': r.extracted_text,
                     'confidence': r.confidence,
-                    'timestamp': r.timestamp.isoformat() if r.timestamp else None
+                    'timestamp': utc_iso(r.timestamp)
                 } for r in results]
             }), 200
         except Exception as e:

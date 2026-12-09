@@ -2,7 +2,7 @@
 API Routes and Endpoints
 """
 from flask import Blueprint, request, jsonify
-from extensions import db
+from extensions import db, utc_iso
 from models import Event, AgentSession
 from datetime import datetime, timedelta
 from sqlalchemy import or_, text
@@ -225,7 +225,7 @@ def keyword_search():
                 'id': r.id,
                 'content': r.raw_content[:200],
                 'app': r.source_app,
-                'timestamp': r.timestamp.isoformat()
+                'timestamp': utc_iso(r.timestamp)
             } for r in results],
             'count': len(results)
         }), 200

@@ -78,3 +78,10 @@ def test_semantic_search_ranks_by_similarity(app, client, monkeypatch):
 
     assert response.status_code == 200
     assert [r['event']['content'] for r in response.get_json()['results']] == ['near', 'far']
+
+
+def test_timestamps_are_marked_as_utc(client):
+    client.post('/api/events', json={'event_type': 'test', 'task_id': 'utc'})
+
+    event = client.get('/api/events?task_id=utc').get_json()['events'][0]
+    assert event['timestamp'].endswith('Z')

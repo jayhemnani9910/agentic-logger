@@ -1,7 +1,7 @@
 """
 Event models and database schemas
 """
-from extensions import db
+from extensions import db, utc_iso
 from datetime import datetime
 
 class Event(db.Model):
@@ -23,7 +23,7 @@ class Event(db.Model):
             'event_type': self.event_type,
             'agent_id': self.agent_id,
             'task_id': self.task_id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': utc_iso(self.timestamp),
             'message': self.message,
             'data': self.data,
             'status': self.status
@@ -45,7 +45,7 @@ class AgentSession(db.Model):
             'id': self.id,
             'agent_id': self.agent_id,
             'status': self.status,
-            'started_at': self.started_at.isoformat(),
-            'ended_at': self.ended_at.isoformat() if self.ended_at else None,
+            'started_at': utc_iso(self.started_at),
+            'ended_at': utc_iso(self.ended_at),
             'event_count': self.event_count
         }
