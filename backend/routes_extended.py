@@ -269,7 +269,7 @@ def register_extended_routes(app):
             
             # Time filter
             since = datetime.utcnow() - timedelta(hours=hours)
-            query = query.filter(CommandEvent.created_at >= since)
+            query = query.filter(CommandEvent.timestamp >= since)
             
             # Search filter
             if search_cmd:
@@ -283,7 +283,7 @@ def register_extended_routes(app):
                     query = query.filter(CommandEvent.exit_code != 0)
             
             total = query.count()
-            events = query.order_by(desc(CommandEvent.created_at)).limit(limit).offset(offset).all()
+            events = query.order_by(desc(CommandEvent.timestamp)).limit(limit).offset(offset).all()
             
             # Parse metadata for response
             data = []
@@ -399,7 +399,8 @@ def register_extended_routes(app):
                     })
             
             # Sort by timestamp (newest first)
-            results.sort(key=lambda x: x['timestamp'], reverse=True)
+            # As datetimes: the ISO strings sort wrong when only some have microseconds
+            results.sort(key=lambda x: datetime.fromisoformat(x['timestamp'].removesuffix('Z')), reverse=True)
             
             return jsonify({
                 'success': True,

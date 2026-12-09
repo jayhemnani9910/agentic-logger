@@ -288,3 +288,32 @@ def test_semantic_search_drops_results_below_min_similarity(app, client, monkeyp
     response = client.post('/api/search/semantic', json={'query': 'anything', 'min_similarity': 0.25})
 
     assert [r['event']['content'] for r in response.get_json()['results']] == ['close match']
+
+
+def test_keyword_search_sorts_by_time_not_text(app, client):
+    from datetime import datetime
+    from extensions import db
+    from models_extended import ClipboardEvent, CommandEvent
+
+    with app.app_context():
+        db.session.add_all([CommandEvent(command='sortcheck older', timestamp=datetime(2026, 5, 1, 12, 0, 0)),
+                            ClipboardEvent(raw_content='sortcheck newer', timestamp=datetime(2026, 5, 1, 12, 0, 0, 900000))])
+        db.session.commit()
+
+    data = client.post('/api/search', json={'query': 'sortcheck', 'limit': 1}).get_json()['data']
+
+    assert data[0]['summary'] == 'sortcheck newer'
+
+
+def test_command_list_uses_the_time_commands_ran(app, client):
+    from datetime import datetime, timedelta
+    from extensions import db
+    from models_extended import CommandEvent
+
+    with app.app_context():
+        db.session.add(CommandEvent(command='ran yesterday', timestamp=datetime.utcnow() - timedelta(days=1)))
+        db.session.commit()
+
+    commands = [e['command'] for e in client.get('/api/commands?hours=1').get_json()['data']]
+
+    assert 'ran yesterday' not in commands
