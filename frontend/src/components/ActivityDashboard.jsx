@@ -21,7 +21,7 @@ const ActivityDashboard = () => {
     limit: 50
   });
 
-  const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+  const apiUrl = import.meta.env.REACT_APP_API_URL || 'http://localhost:8000';
 
   // Handle event detail click
   const handleEventDetailClick = (eventType, eventId) => {

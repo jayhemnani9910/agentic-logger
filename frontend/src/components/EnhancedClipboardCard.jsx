@@ -8,7 +8,7 @@ const EnhancedClipboardCard = ({ event, onDetailClick }) => {
       metadata = typeof event.event_metadata === 'string' 
         ? JSON.parse(event.event_metadata) 
         : event.event_metadata;
-    } catch (e) {
+    } catch {
       // Silently handle parse errors
     }
   }

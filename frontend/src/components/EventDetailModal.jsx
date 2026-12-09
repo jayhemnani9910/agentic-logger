@@ -13,7 +13,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted }) => {
   const [activeTab, setActiveTab] = useState('overview');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+  const apiUrl = import.meta.env.REACT_APP_API_URL || 'http://localhost:8000';
 
   useEffect(() => {
     const fetchEventDetails = async () => {
