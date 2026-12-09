@@ -355,7 +355,7 @@ def register_extended_routes(app):
                         'id': e.id,
                         'timestamp': utc_iso(e.timestamp),
                         'title': f"{e.content_type}: {e.source_app or 'Unknown'}",
-                        'summary': e.processed_summary or e.raw_content[:100],
+                        'summary': e.processed_summary or (e.raw_content or '')[:100],
                         'tags': e.tags.split(',') if e.tags else [],
                         'relevance': 'high' if e.processed_summary and query_text.lower() in e.processed_summary.lower() else 'medium'
                     })

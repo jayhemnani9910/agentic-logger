@@ -361,3 +361,21 @@ def test_scrub_handles_metadata_saved_as_text(app):
 
         assert event.id in scrub(apply=True)['clipboard']
         assert 'activity' in db.session.get(ClipboardEvent, event.id).event_metadata
+
+
+def test_searches_survive_odd_rows(app, client, monkeypatch):
+    import search
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        db.session.add_all([ClipboardEvent(raw_content='zero vector', embedding=[0.0, 0.0, 0.0, 0.0]),
+                            ClipboardEvent(raw_content=None, tags='oddrowtag')])
+        db.session.commit()
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [1.0, 0.0, 0.0, 0.0])
+
+    semantic = client.post('/api/search/semantic', json={'query': 'anything'})
+    keyword = client.post('/api/search', json={'query': 'oddrowtag'})
+
+    assert semantic.status_code == 200 and 'zero vector' not in str(semantic.get_json())
+    assert keyword.status_code == 200 and keyword.get_json()['count'] == 1

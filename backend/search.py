@@ -23,13 +23,16 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0):
     for event_id, embedding in db.session.query(ClipboardEvent.id, ClipboardEvent.embedding).filter(
             ClipboardEvent.embedding.isnot(None)):
         vector = np.array(embedding)
-        if vector.shape != query_vector.shape:
+        norms = np.linalg.norm(query_vector) * np.linalg.norm(vector) if vector.shape == query_vector.shape else 0
+        if not norms:
             continue
-        similarity = float(np.dot(query_vector, vector) / (np.linalg.norm(query_vector) * np.linalg.norm(vector)))
+        similarity = float(np.dot(query_vector, vector) / norms)
         if similarity >= min_similarity:
             scores.append((similarity, event_id))
 
     best = sorted(scores, reverse=True)[:limit]
     events = {event.id: event for event in ClipboardEvent.query.filter(
         ClipboardEvent.id.in_([event_id for _, event_id in best]))}
-    return [{'event': events[event_id].to_dict(), 'similarity': similarity} for similarity, event_id in best]
+    # An event deleted between the two queries is left out
+    return [{'event': events[event_id].to_dict(), 'similarity': similarity}
+            for similarity, event_id in best if event_id in events]
