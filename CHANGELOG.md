@@ -25,6 +25,8 @@ After updating, rebuild the containers with `docker compose up -d --build`; the 
 - `capture.sh` reads `.env`. `setup.sh` copies `.env.example`.
 - Flask 3.1, torch 2.15, sentence-transformers 6.3, Node 24, and other updates with security fixes.
 - Ollama answers without its thinking step, so summaries take seconds, not minutes.
+- The dashboard builds with Vite instead of Create React App.
+- The redis container is gone; nothing used it.
 
 ### Fixed
 
