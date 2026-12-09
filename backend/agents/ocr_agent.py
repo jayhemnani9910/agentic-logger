@@ -18,7 +18,7 @@ SENSITIVE_PATTERNS = [
     re.compile(pattern, re.IGNORECASE) for pattern in (
         # Also matches the end of names like POSTGRES_PASSWORD or AWS_SECRET_ACCESS_KEY
         r"(?:\b|(?<=_))(password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?token|access[_-]?key)"
-        r"\b\s*[:=]\s*\S+",
+        r"\b[\"']?\s*[:=]\s*\S+",  # also quoted keys, as in JSON
         r"\bbearer\s+[a-z0-9._~+/-]{10,}",
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
         r"\b(credit card|ssn|social security)\b",

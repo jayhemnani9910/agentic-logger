@@ -19,6 +19,8 @@ from agents.ocr_agent import SENSITIVE_PLACEHOLDER, filter_sensitive_content
     'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz',
     'postgresql://user:hunter2@db.example.com/app',
     'curl -u admin:hunter2 https://example.com',
+    '{"password": "hunter2"}',
+    "{'api_key': 'abc123'}",
 ])
 def test_credentials_are_filtered(text):
     assert filter_sensitive_content(text) == SENSITIVE_PLACEHOLDER
