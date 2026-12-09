@@ -209,6 +209,7 @@ def test_stored_images_are_private(tmp_path, monkeypatch):
 
 def test_copies_are_saved_before_slow_analysis(app, orchestrator, monkeypatch):
     import threading
+    from extensions import db
     from models_extended import ClipboardEvent
 
     def slow_analyse(text):
@@ -216,27 +217,28 @@ def test_copies_are_saved_before_slow_analysis(app, orchestrator, monkeypatch):
         return f'summary of {text}', 'tag', [1.0, 0.0]
 
     monkeypatch.setattr(orchestrator, '_analyse', slow_analyse)
-    threading.Thread(target=orchestrator._analysis_loop, daemon=True).start()
 
-    started = time.monotonic()
-    for text in ('first copy', 'second copy', 'third copy'):
-        orchestrator._process_text_event(text)
-    saving_took = time.monotonic() - started
+    try:
+        started = time.monotonic()
+        for text in ('first copy', 'second copy', 'third copy'):
+            orchestrator._process_text_event(text)
+        saving_took = time.monotonic() - started
 
-    def summaries():
+        # The test database is one shared sqlite connection, so the worker runs alone, not beside the test
+        orchestrator.analysis_queue.put(None)
+        worker = threading.Thread(target=orchestrator._analysis_loop, daemon=True)
+        worker.start()
+        worker.join(timeout=5)
+
         with app.app_context():
             rows = ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('% copy')).all()
-            return sorted(row.processed_summary or '' for row in rows)
-
-    assert saving_took < 0.5
-    assert wait_for(lambda: summaries() == ['summary of first copy', 'summary of second copy',
-                                            'summary of third copy'], seconds=5)
-    orchestrator.analysis_queue.put(None)
-
-    from extensions import db
-    with app.app_context():
-        ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('% copy')).delete(synchronize_session=False)
-        db.session.commit()
+            summaries = sorted(row.processed_summary or '' for row in rows)
+        assert saving_took < 0.5
+        assert summaries == ['summary of first copy', 'summary of second copy', 'summary of third copy']
+    finally:
+        with app.app_context():
+            ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('% copy')).delete(synchronize_session=False)
+            db.session.commit()
 
 
 def test_failed_save_is_retried_on_next_check():
