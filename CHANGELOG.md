@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+After updating, rebuild the containers with `docker compose up -d --build`; the backend image needs the new packages.
+
 ### Added
 
 - Delete any event from its detail view; its image file goes too.
@@ -32,7 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A failed save lost the copy.
 - Filtered credentials were labelled as JSON.
 - Times were sent without a time zone.
-- Shell history: bash and zsh side by side, multi-line zsh commands, and trimmed history files.
+- Shell history: bash and zsh side by side, multi-line zsh commands, and history files that shrink.
 - Event counts on agent sessions.
 
 ## [0.1.0] - 2026-11-09
