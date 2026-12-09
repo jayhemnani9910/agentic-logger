@@ -331,3 +331,40 @@ def test_analysis_is_not_written_over_a_scrubbed_copy(app, orchestrator, monkeyp
         assert saved.processed_summary is None and saved.embedding is None
         db.session.delete(saved)
         db.session.commit()
+
+
+def test_commands_are_kept_when_a_save_fails():
+    from agents.command_logger import CommandLogger
+
+    logger = CommandLogger()
+    logger.pending = [{'command': 'one'}, {'command': 'two'}, {'command': 'three'}]
+    saved = []
+
+    def save_but_fail_on_two(command):
+        if command['command'] == 'two' and not command.get('failures'):
+            raise RuntimeError('database is down')
+        saved.append(command['command'])
+
+    logger._deliver_pending(save_but_fail_on_two)
+    assert saved == ['one'] and len(logger.pending) == 2
+
+    logger._deliver_pending(save_but_fail_on_two)
+    assert saved == ['one', 'two', 'three'] and logger.pending == []
+
+
+def test_a_command_that_never_saves_is_dropped_in_the_end():
+    from agents.command_logger import MAX_DELIVERY_TRIES, CommandLogger
+
+    logger = CommandLogger()
+    logger.pending = [{'command': 'bad'}, {'command': 'good'}]
+    saved = []
+
+    def save(command):
+        if command['command'] == 'bad':
+            raise ValueError('cannot be saved')
+        saved.append(command['command'])
+
+    for _ in range(MAX_DELIVERY_TRIES):
+        logger._deliver_pending(save)
+
+    assert saved == ['good'] and logger.pending == []

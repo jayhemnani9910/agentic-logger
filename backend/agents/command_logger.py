@@ -11,6 +11,10 @@ BASH_TIMESTAMP = re.compile(r'#(\d+)')
 ZSH_ENTRY = re.compile(r': (\d+):\d+;(.*)', re.DOTALL)
 
 
+# About five minutes of checks, so a short database outage loses nothing
+MAX_DELIVERY_TRIES = 60
+
+
 def _utc_from_epoch(seconds: str) -> datetime:
     """Naive UTC datetime, like datetime.utcnow(), from a history timestamp"""
     return datetime.fromtimestamp(int(seconds), timezone.utc).replace(tzinfo=None)
@@ -24,6 +28,8 @@ class CommandLogger:
         self.bash_history_file = os.path.expanduser('~/.bash_history')
         self.zsh_history_file = os.path.expanduser('~/.zsh_history')
         self.positions: Dict[str, int] = {}
+        # Read from history but not saved yet
+        self.pending: list[Dict[str, Any]] = []
         self.active_history = None
         self._stop_event = threading.Event()
 
@@ -131,6 +137,21 @@ class CommandLogger:
         commands = parse(lines[1:] if start else lines)
         return list(reversed(commands))[:limit]
 
+    def _deliver_pending(self, on_command_callback):
+        """Hand pending commands over in order; one that fails stays first in line for the next check"""
+        while self.pending:
+            command = self.pending[0]
+            try:
+                if on_command_callback:
+                    on_command_callback(command)
+            except Exception as e:
+                command['failures'] = command.get('failures', 0) + 1
+                if command['failures'] < MAX_DELIVERY_TRIES:
+                    print(f"Saving a command failed, will retry: {e}")
+                    return
+                print(f"Dropping a command after {MAX_DELIVERY_TRIES} failed saves: {e}")
+            self.pending.pop(0)
+
     def monitor_commands(self, on_command_callback=None, check_interval: int = 5):
         """Log every command written to the history after this call"""
         self._stop_event.clear()
@@ -140,9 +161,8 @@ class CommandLogger:
         def monitor_loop():
             while not self._stop_event.wait(check_interval):
                 try:
-                    for command in self.read_new_commands():
-                        if on_command_callback:
-                            on_command_callback(command)
+                    self.pending.extend(self.read_new_commands())
+                    self._deliver_pending(on_command_callback)
                 except Exception as e:
                     print(f"Error in command monitor: {e}")
 
