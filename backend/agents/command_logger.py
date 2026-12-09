@@ -2,123 +2,145 @@
 Command Logger Agent - Track shell commands executed
 """
 import os
+import re
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Dict, Any
+
+BASH_TIMESTAMP = re.compile(r'#(\d+)')
+ZSH_ENTRY = re.compile(r': (\d+):\d+;(.*)', re.DOTALL)
+
+
+def _utc_from_epoch(seconds: str) -> datetime:
+    """Naive UTC datetime, like datetime.utcnow(), from a history timestamp"""
+    return datetime.fromtimestamp(int(seconds), timezone.utc).replace(tzinfo=None)
+
 
 class CommandLogger:
     """Log shell commands executed"""
-    
+
     def __init__(self):
         """Initialize command logger"""
         self.bash_history_file = os.path.expanduser('~/.bash_history')
         self.zsh_history_file = os.path.expanduser('~/.zsh_history')
-        self.last_position = 0
+        self.positions: Dict[str, int] = {}
         self.active_history = None
-        self.commands_cache = []
         self._stop_event = threading.Event()
 
-    def _get_active_shell_history(self) -> tuple[Optional[str], int]:
-        """Get the most recently written shell history file and its end position"""
-        existing = [path for path in (self.bash_history_file, self.zsh_history_file) if os.path.exists(path)]
+    def _history_files(self) -> list[tuple[str, Any]]:
+        """Existing history files with the parser for each"""
+        return [(path, parse) for path, parse in ((self.bash_history_file, self._parse_bash_history),
+                                                  (self.zsh_history_file, self._parse_zsh_history))
+                if os.path.exists(path)]
 
-        for history_file in sorted(existing, key=os.path.getmtime, reverse=True):
-            try:
-                with open(history_file, 'r', encoding='utf-8', errors='ignore') as f:
-                    f.seek(0, 2)  # Seek to end
-                    return history_file, f.tell()
-            except OSError:
-                continue
+    def _get_active_shell_history(self) -> Optional[str]:
+        """The most recently written shell history file"""
+        files = [path for path, _ in self._history_files()]
+        return max(files, key=os.path.getmtime) if files else None
 
-        return None, 0
-    
+    def _read_new_lines(self, path: str) -> list[str]:
+        """Complete lines added to a history file since the last read"""
+        size = os.path.getsize(path)
+        position = self.positions.get(path, 0)
+        if position > size:
+            # File was trimmed: carry on from its end
+            self.positions[path] = size
+            return []
+
+        with open(path, 'rb') as f:
+            f.seek(position)
+            data = f.read()
+
+        # A line still being written is left for the next read
+        end = data.rfind(b'\n') + 1
+        self.positions[path] = position + end
+        return data[:end].decode('utf-8', errors='ignore').splitlines()
+
     def _parse_bash_history(self, lines: list[str]) -> list[Dict[str, Any]]:
-        """Parse bash history lines"""
+        """Parse bash history lines, with '#<epoch>' lines when HISTTIMEFORMAT is set"""
         commands = []
-        for line in lines:
-            if line.strip():
-                commands.append({
-                    'command': line.strip(),
-                    'shell': 'bash',
-                    'timestamp': datetime.utcnow()
-                })
-        return commands
-    
-    def _parse_zsh_history(self, lines: list[str]) -> list[Dict[str, Any]]:
-        """Parse zsh history lines (extended format)"""
-        commands = []
+        timestamp = None
         for line in lines:
             if not line.strip():
                 continue
-            
-            # Zsh history format: ": timestamp:0;command"
-            if line.startswith(':'):
-                parts = line.split(';', 1)
-                if len(parts) == 2:
-                    try:
-                        timestamp_str = parts[0].split(':')[1]
-                        timestamp = datetime.fromtimestamp(int(timestamp_str))
-                        command = parts[1].strip()
-                        commands.append({
-                            'command': command,
-                            'shell': 'zsh',
-                            'timestamp': timestamp
-                        })
-                    except (ValueError, IndexError):
-                        pass
-            else:
-                commands.append({
-                    'command': line.strip(),
-                    'shell': 'zsh',
-                    'timestamp': datetime.utcnow()
-                })
-        
+            match = BASH_TIMESTAMP.fullmatch(line.strip())
+            if match:
+                timestamp = _utc_from_epoch(match.group(1))
+                continue
+            commands.append({
+                'command': line.strip(),
+                'shell': 'bash',
+                'timestamp': timestamp or datetime.utcnow()
+            })
+            timestamp = None
         return commands
-    
+
+    def _parse_zsh_history(self, lines: list[str]) -> list[Dict[str, Any]]:
+        """Parse zsh history lines (extended format, multi-line commands end lines with a backslash)"""
+        entries = []
+        for line in lines:
+            if entries and entries[-1].endswith('\\'):
+                entries[-1] = entries[-1][:-1] + '\n' + line
+            else:
+                entries.append(line)
+
+        commands = []
+        for entry in entries:
+            if not entry.strip():
+                continue
+
+            match = ZSH_ENTRY.match(entry)
+            if match:
+                command, timestamp = match.group(2), _utc_from_epoch(match.group(1))
+            else:
+                command, timestamp = entry, datetime.utcnow()
+
+            if command.strip():
+                commands.append({
+                    'command': command.strip(),
+                    'shell': 'zsh',
+                    'timestamp': timestamp
+                })
+
+        return commands
+
+    def read_new_commands(self) -> list[Dict[str, Any]]:
+        """Commands added to any history file since the last read, oldest first per file"""
+        commands = []
+        for path, parse in self._history_files():
+            try:
+                commands.extend(parse(self._read_new_lines(path)))
+            except OSError as e:
+                print(f"Error reading command history {path}: {e}")
+        self.active_history = self._get_active_shell_history()
+        return commands
+
     def get_recent_commands(self, limit: int = 100) -> list[Dict[str, Any]]:
-        """Get recent shell commands"""
-        history_file, current_pos = self._get_active_shell_history()
-        
+        """The last commands in the most recently written history file, newest first"""
+        history_file = self._get_active_shell_history()
         if not history_file:
             return []
 
-        # File was trimmed, or another shell took over: carry on from its end
-        if self.last_position > current_pos or (self.active_history and history_file != self.active_history):
-            self.last_position = current_pos
-        self.active_history = history_file
+        parse = dict(self._history_files())[history_file]
+        with open(history_file, 'r', encoding='utf-8', errors='ignore') as f:
+            start = max(0, os.path.getsize(history_file) - 10000)  # Last ~10KB
+            f.seek(start)
+            lines = f.read().splitlines()
 
-        try:
-            with open(history_file, 'r', encoding='utf-8', errors='ignore') as f:
-                # Read from last position to end
-                if self.last_position > 0:
-                    f.seek(self.last_position)
-                else:
-                    f.seek(max(0, current_pos - 10000))  # Read last ~10KB
-                
-                lines = f.readlines()
-                self.last_position = f.tell()
-            
-            # Parse based on shell type
-            if 'zsh' in history_file:
-                commands = self._parse_zsh_history(lines)
-            else:
-                commands = self._parse_bash_history(lines)
-            
-            return sorted(commands, key=lambda x: x['timestamp'], reverse=True)[:limit]
-        
-        except Exception as e:
-            print(f"Error reading command history: {e}")
-            return []
-    
+        # Starting mid-file, the first line may be cut
+        commands = parse(lines[1:] if start else lines)
+        return list(reversed(commands))[:limit]
+
     def monitor_commands(self, on_command_callback=None, check_interval: int = 5):
         """Log every command written to the history after this call"""
         self._stop_event.clear()
-        self.active_history, self.last_position = self._get_active_shell_history()
+        self.positions = {path: os.path.getsize(path) for path, _ in self._history_files()}
+        self.active_history = self._get_active_shell_history()
 
         def monitor_loop():
             while not self._stop_event.wait(check_interval):
                 try:
-                    for command in reversed(self.get_recent_commands(limit=1000)):
+                    for command in self.read_new_commands():
                         if on_command_callback:
                             on_command_callback(command)
                 except Exception as e:
@@ -136,7 +158,7 @@ class CommandLogger:
 if __name__ == '__main__':
     # Test command logger
     logger = CommandLogger()
-    
+
     print("📝 Recent Commands:")
     recent = logger.get_recent_commands(limit=10)
     for cmd in recent:

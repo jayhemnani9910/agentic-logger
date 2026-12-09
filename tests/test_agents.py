@@ -97,6 +97,45 @@ def test_stop_ends_monitoring(logger):
     assert seen == []
 
 
+def test_keeps_order_of_commands_in_the_same_second(logger):
+    command_logger, zsh = logger
+    seen = []
+    command_logger.monitor_commands(lambda command: seen.append(command['command']), check_interval=0.05)
+
+    with open(zsh, 'a') as history:
+        history.write(': 1700000001:0;one\n: 1700000001:0;two\n: 1700000001:0;three\n')
+
+    assert wait_for(lambda: len(seen) == 3)
+    assert seen == ['one', 'two', 'three']
+
+
+def test_logs_bash_and_zsh_side_by_side(logger, tmp_path):
+    command_logger, zsh = logger
+    bash = tmp_path / '.bash_history'
+    seen = []
+    command_logger.monitor_commands(lambda command: seen.append(command['command']), check_interval=0.05)
+
+    append(zsh, 'from zsh')
+    with open(bash, 'a') as history:
+        history.write('#1700000005\nfrom bash\n')
+    append(zsh, 'zsh again')
+
+    assert wait_for(lambda: len(seen) == 3)
+    assert sorted(seen) == ['from bash', 'from zsh', 'zsh again']
+
+
+def test_joins_multi_line_zsh_commands(logger):
+    command_logger, zsh = logger
+    seen = []
+    command_logger.monitor_commands(lambda command: seen.append(command['command']), check_interval=0.05)
+
+    with open(zsh, 'a') as history:
+        history.write(': 1700000001:0;for f in *; do\\\n  echo $f\\\ndone\n')
+
+    assert wait_for(lambda: len(seen) == 1)
+    assert seen == ['for f in *; do\n  echo $f\ndone']
+
+
 @pytest.fixture
 def orchestrator(app, monkeypatch):
     from agents.orchestrator import EventOrchestrator
