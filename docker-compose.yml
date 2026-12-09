@@ -29,6 +29,8 @@ services:
       - FLASK_ENV=production
       - REDIS_URL=redis://redis:6379
       - POSTGRES_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/agentic_logger
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-localhost,127.0.0.1}
       - WORKERS=1
       - TIMEOUT=120
       - LOG_LEVEL=INFO

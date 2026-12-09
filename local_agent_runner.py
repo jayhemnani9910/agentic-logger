@@ -10,10 +10,16 @@ import os
 import sys
 import time
 
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
 # Add backend to path
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backend'))
+sys.path.append(os.path.join(ROOT, 'backend'))
 
 try:
+    from dotenv import load_dotenv
+    # Before the agent imports, which read OLLAMA_*, IMAGE_DIR and the rest at import time
+    load_dotenv(os.path.join(ROOT, '.env'))
+
     import psycopg2
     from flask import Flask
     from extensions import db
@@ -24,7 +30,15 @@ except ImportError as e:
     print("Install dependencies with: pip install -r backend/requirements.txt")
     sys.exit(1)
 
-DEFAULT_POSTGRES_URL = 'postgresql://postgres:postgres@localhost:5432/agentic_logger'
+
+def database_url() -> str:
+    """Where capture writes: POSTGRES_URL, else the Docker database with POSTGRES_PASSWORD"""
+    url = os.getenv('POSTGRES_URL')
+    if not url:
+        password = os.getenv('POSTGRES_PASSWORD', 'postgres')
+        return f'postgresql://postgres:{password}@localhost:5432/agentic_logger'
+    # Older setup.sh wrote the container's host name, which only resolves inside Docker
+    return url.replace('@postgres:', '@localhost:')
 
 
 def create_db_app(postgres_url: str) -> Flask:
@@ -46,7 +60,7 @@ def main():
     print("🎯 Local Agent Runner for Agentic Logger")
     print("=" * 50)
 
-    postgres_url = os.getenv('POSTGRES_URL', DEFAULT_POSTGRES_URL)
+    postgres_url = database_url()
 
     try:
         psycopg2.connect(postgres_url).close()

@@ -26,16 +26,8 @@ echo "✅ Directories created"
 
 # Copy env file if not exists
 if [ ! -f .env ]; then
-    echo "⚠️  .env not found, creating from template..."
-    cat > .env << 'EOF'
-FLASK_ENV=production
-POSTGRES_URL=postgresql://postgres:postgres@postgres:5432/agentic_logger
-REDIS_URL=redis://redis:6379
-WORKERS=4
-TIMEOUT=120
-LOG_LEVEL=INFO
-SECRET_KEY=your-secret-key-change-in-production
-EOF
+    echo "⚠️  .env not found, creating it from .env.example..."
+    cp .env.example .env
 fi
 
 echo "✅ Environment configured"
