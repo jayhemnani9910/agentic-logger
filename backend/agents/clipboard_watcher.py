@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 # A copy that offers any of these is treated as text, even if it also has an image
 TEXT_TARGETS = ('UTF8_STRING', 'STRING', 'TEXT', 'text/plain', 'text/plain;charset=utf-8')
 
+# KeePassXC, Bitwarden and others add this to copies of passwords so clipboard history skips them
+PASSWORD_HINT = 'x-kde-passwordManagerHint'
+
 class ClipboardWatcher:
     """Watch system clipboard for changes using event-driven X11 monitoring"""
     
@@ -61,22 +64,26 @@ class ClipboardWatcher:
 
         return 'none'
 
-    def _read_clipboard_image(self) -> Optional[bytes]:
+    def _list_targets(self) -> list:
+        """Formats the current copy is offered in, empty when unknown"""
+        if self.platform == 'xclip':
+            command = ['xclip', '-selection', 'clipboard', '-t', 'TARGETS', '-o']
+        elif self.platform == 'wl-clipboard':
+            command = ['wl-paste', '--list-types']
+        else:
+            return []
+        targets = subprocess.run(command, capture_output=True, timeout=2, text=True)
+        return targets.stdout.split() if targets.returncode == 0 else []
+
+    def _read_clipboard_image(self, available: list) -> Optional[bytes]:
         """Return PNG bytes when the clipboard holds an image and no text"""
         if self.platform == 'xclip':
-            list_targets = ['xclip', '-selection', 'clipboard', '-t', 'TARGETS', '-o']
             read_image = ['xclip', '-selection', 'clipboard', '-t', 'image/png', '-o']
         elif self.platform == 'wl-clipboard':
-            list_targets = ['wl-paste', '--list-types']
             read_image = ['wl-paste', '--type', 'image/png']
         else:
             return None
 
-        targets = subprocess.run(list_targets, capture_output=True, timeout=2, text=True)
-        if targets.returncode != 0:
-            return None
-
-        available = targets.stdout.split()
         if 'image/png' not in available or any(target in available for target in TEXT_TARGETS):
             return None
 
@@ -86,7 +93,10 @@ class ClipboardWatcher:
     def _get_clipboard_content(self) -> Optional[Dict[str, Any]]:
         """Get current clipboard content"""
         try:
-            image = self._read_clipboard_image()
+            targets = self._list_targets()
+            if PASSWORD_HINT in targets:
+                return None
+            image = self._read_clipboard_image(targets)
             if image:
                 return {
                     'type': 'image',

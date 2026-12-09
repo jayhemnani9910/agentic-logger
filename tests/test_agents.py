@@ -286,3 +286,22 @@ def test_nothing_is_saved_while_paused(app, orchestrator, tmp_path, monkeypatch)
         assert ClipboardEvent.query.filter_by(raw_content='paused copy').count() == 0
         assert ActivityEvent.query.filter_by(application='Paused').count() == 0
         assert CommandEvent.query.filter_by(command='paused command').count() == 0
+
+
+def test_copies_marked_by_a_password_manager_are_skipped(monkeypatch):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    def fake_run(command, **kwargs):
+        if 'TARGETS' in command:
+            return subprocess.CompletedProcess(command, 0, 'TARGETS\nUTF8_STRING\nx-kde-passwordManagerHint\n', '')
+        return subprocess.CompletedProcess(command, 0, 'hunter2', '')
+
+    saved = []
+    watcher = ClipboardWatcher(on_change_callback=saved.append)
+    watcher.platform = 'xclip'
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+
+    watcher._check_clipboard()
+
+    assert saved == []
