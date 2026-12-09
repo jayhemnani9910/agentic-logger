@@ -1,8 +1,8 @@
-Flask==2.3.3
-Flask-CORS==4.0.0
+Flask==3.1.3
+Flask-CORS==6.0.5
 Flask-SQLAlchemy==3.0.5
 Flask-RESTful==0.3.10
-gunicorn==21.2.0
+gunicorn==27.0.1
 redis==5.0.0
 elasticsearch==8.10.0
 psycopg2-binary==2.9.13
@@ -15,10 +15,10 @@ aioredis==2.0.1
 websockets==12.0
 sqlalchemy==2.0.59
 alembic==1.12.1
-pytest==7.4.3
+pytest==9.2.0
 python-json-logger==2.0.7
 pytesseract==0.3.10
-Pillow==10.1.0
-psutil==5.9.8
+Pillow==13.0.0
+psutil==7.2.2
 pyperclip==1.11.0
 sentence-transformers==3.3.1

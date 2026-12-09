@@ -15,7 +15,7 @@ def create_app(config_name='production'):
     from config import config as config_map
     cfg = config_map.get(config_name, config_map['default'])
     app.config.from_object(cfg)
-    app.config['JSON_SORT_KEYS'] = False
+    app.json.sort_keys = False  # type: ignore[attr-defined]
     
     # Initialize extensions
     db.init_app(app)
