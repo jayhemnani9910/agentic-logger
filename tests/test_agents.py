@@ -466,3 +466,47 @@ def test_existing_image_folder_and_files_are_made_private(tmp_path, monkeypatch)
 
     assert os.stat(folder).st_mode & 0o777 == 0o700
     assert os.stat(path).st_mode & 0o777 == 0o600
+
+
+def test_clipboard_is_skipped_when_its_formats_cannot_be_listed(monkeypatch):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    def fake_run(command, **kwargs):
+        if 'TARGETS' in command:
+            return subprocess.CompletedProcess(command, 1, '', 'error')
+        return subprocess.CompletedProcess(command, 0, 'hunter2', '')
+
+    saved = []
+    watcher = ClipboardWatcher(on_change_callback=saved.append)
+    watcher.platform = 'xclip'
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+
+    watcher._check_clipboard()
+
+    assert saved == []
+
+
+def test_a_copy_that_never_saves_is_given_up_on():
+    from agents.clipboard_watcher import MAX_SAVE_TRIES, ClipboardWatcher
+
+    def save(data):
+        raise RuntimeError('cannot be saved')
+
+    watcher = ClipboardWatcher(on_change_callback=save)
+    watcher._get_clipboard_content = lambda: {'type': 'text', 'content': 'bad\x00copy'}
+
+    for _ in range(MAX_SAVE_TRIES - 1):
+        with pytest.raises(RuntimeError):
+            watcher._check_clipboard()
+    watcher._check_clipboard()
+
+    assert watcher.last_hash
+
+
+def test_out_of_range_history_time_does_not_lose_the_batch():
+    from agents.command_logger import CommandLogger
+
+    commands = CommandLogger()._parse_zsh_history([': 99999999999999999:0;first', ': 1700000000:0;second'])
+
+    assert [c['command'] for c in commands] == ['first', 'second']

@@ -15,3 +15,11 @@ def app():
 @pytest.fixture
 def client(app):
     return app.test_client()
+
+
+@pytest.fixture(autouse=True)
+def no_real_desktop(monkeypatch, tmp_path):
+    """Keep every test away from the real clipboard, display and pause file"""
+    for name in ('DISPLAY', 'WAYLAND_DISPLAY'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr('agents.orchestrator.PAUSE_FILE', str(tmp_path / 'paused'))

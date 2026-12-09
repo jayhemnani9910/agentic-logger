@@ -19,6 +19,9 @@ logger = logging.getLogger(__name__)
 # A copy that offers any of these is treated as text, even if it also has an image
 TEXT_TARGETS = ('UTF8_STRING', 'STRING', 'TEXT', 'text/plain', 'text/plain;charset=utf-8')
 
+# A copy whose save keeps failing is given up on after this many checks, about a minute
+MAX_SAVE_TRIES = 60
+
 # KeePassXC, Bitwarden and others add this to copies of passwords so clipboard history skips them
 PASSWORD_HINT = 'x-kde-passwordManagerHint'
 
@@ -35,6 +38,8 @@ class ClipboardWatcher:
         self.on_change_callback = on_change_callback
         self.last_clipboard_content = ""
         self.last_hash = ""
+        self.failed_hash = ""
+        self.failures = 0
         self.running = False
         self.thread = None
         self.check_interval = check_interval
@@ -64,8 +69,8 @@ class ClipboardWatcher:
 
         return 'none'
 
-    def _list_targets(self) -> list:
-        """Formats the current copy is offered in, empty when unknown"""
+    def _list_targets(self) -> Optional[list]:
+        """Formats the current copy is offered in; empty where formats are not known, None when listing failed"""
         if self.platform == 'xclip':
             command = ['xclip', '-selection', 'clipboard', '-t', 'TARGETS', '-o']
         elif self.platform == 'wl-clipboard':
@@ -73,7 +78,7 @@ class ClipboardWatcher:
         else:
             return []
         targets = subprocess.run(command, capture_output=True, timeout=2, text=True)
-        return targets.stdout.split() if targets.returncode == 0 else []
+        return targets.stdout.split() if targets.returncode == 0 else None
 
     def _read_clipboard_image(self, available: list) -> Optional[bytes]:
         """Return PNG bytes when the clipboard holds an image and no text"""
@@ -94,7 +99,8 @@ class ClipboardWatcher:
         """Get current clipboard content"""
         try:
             targets = self._list_targets()
-            if PASSWORD_HINT in targets:
+            # Without the formats the password hint cannot be checked, so skip this check
+            if targets is None or PASSWORD_HINT in targets:
                 return None
             image = self._read_clipboard_image(targets)
             if image:
@@ -163,7 +169,15 @@ class ClipboardWatcher:
 
         if content_hash != self.last_hash:
             if self.on_change_callback:
-                self.on_change_callback(content_data)
+                try:
+                    self.on_change_callback(content_data)
+                except Exception:
+                    # Retried on the next checks, but a copy that can never be saved is given up on
+                    self.failures = self.failures + 1 if content_hash == self.failed_hash else 1
+                    self.failed_hash = content_hash
+                    if self.failures < MAX_SAVE_TRIES:
+                        raise
+                    print(f"Giving up on a copy after {MAX_SAVE_TRIES} failed saves")
             # Only after the callback succeeded, so a failed save is retried on the next check
             self.last_hash = content_hash
     

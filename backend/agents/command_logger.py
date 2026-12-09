@@ -16,8 +16,11 @@ MAX_DELIVERY_TRIES = 60
 
 
 def _utc_from_epoch(seconds: str) -> datetime:
-    """Naive UTC datetime, like datetime.utcnow(), from a history timestamp"""
-    return datetime.fromtimestamp(int(seconds), timezone.utc).replace(tzinfo=None)
+    """Naive UTC datetime, like datetime.utcnow(), from a history timestamp; now if it is out of range"""
+    try:
+        return datetime.fromtimestamp(int(seconds), timezone.utc).replace(tzinfo=None)
+    except (OverflowError, OSError, ValueError):
+        return datetime.utcnow()
 
 
 class CommandLogger:
