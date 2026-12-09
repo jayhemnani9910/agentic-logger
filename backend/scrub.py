@@ -1,6 +1,8 @@
 """
 Re-run the credential filter over events that are already saved
 """
+import json
+
 from agents.ocr_agent import SENSITIVE_PLACEHOLDER, filter_sensitive_content
 from extensions import db
 from images import remove_deleted_images
@@ -24,10 +26,20 @@ def _scrub_fields(row, fields) -> bool:
     return changed
 
 
+def _metadata_dict(metadata) -> dict:
+    """Metadata as a dict; older rows hold it as a JSON string"""
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except ValueError:
+            return {}
+    return dict(metadata) if isinstance(metadata, dict) else {}
+
+
 def _scrub_clipboard(event: ClipboardEvent) -> bool:
     changed = _scrub_fields(event, ('source_app', 'source_url'))
 
-    metadata = dict(event.event_metadata or {})
+    metadata = _metadata_dict(event.event_metadata)
     activity = metadata.get('activity') or {}
     if any(_filtered(value) != value for value in activity.values()):
         metadata['activity'] = {key: _filtered(value) for key, value in activity.items()}

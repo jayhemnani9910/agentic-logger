@@ -347,3 +347,17 @@ def test_comma_settings_allow_spaces(monkeypatch):
     assert env_list('TRUSTED_HOSTS', 'x') == ['localhost', '127.0.0.1']
     monkeypatch.setenv('TRUSTED_HOSTS', '')
     assert env_list('TRUSTED_HOSTS', 'a,b') == ['a', 'b']
+
+
+def test_scrub_handles_metadata_saved_as_text(app):
+    from extensions import db
+    from models_extended import ClipboardEvent
+    from scrub import scrub
+
+    with app.app_context():
+        event = ClipboardEvent(raw_content='SECRET=old row', event_metadata='{"activity": {"window": "x"}}')
+        db.session.add(event)
+        db.session.commit()
+
+        assert event.id in scrub(apply=True)['clipboard']
+        assert 'activity' in db.session.get(ClipboardEvent, event.id).event_metadata
