@@ -106,7 +106,8 @@ class OllamaProcessor:
                     'model': self.model,
                     'prompt': prompt,
                     'stream': False,
-                    'temperature': 0.3,  # Lower temperature for consistency
+                    'think': False,
+                    'options': {'temperature': 0.3},
                 },
                 timeout=self.timeout
             )
@@ -153,7 +154,8 @@ class OllamaProcessor:
                     'model': self.model,
                     'prompt': prompt,
                     'stream': False,
-                    'temperature': 0.2,
+                    'think': False,
+                    'options': {'temperature': 0.2},
                 },
                 timeout=self.timeout
             )
@@ -197,7 +199,8 @@ class OllamaProcessor:
                     'model': self.model,
                     'prompt': prompt,
                     'stream': False,
-                    'temperature': 0.1,
+                    'think': False,
+                    'options': {'temperature': 0.1},
                 },
                 timeout=self.timeout
             )

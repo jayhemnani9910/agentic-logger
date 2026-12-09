@@ -54,7 +54,9 @@ class LLMProcessor:
                     "model": self.model,
                     "prompt": prompt,
                     "stream": False,
-                    "temperature": temperature
+                    # Thinking models like qwen3.5 otherwise spend ~20 s reasoning per call
+                    "think": False,
+                    "options": {"temperature": temperature}
                 },
                 timeout=60
             )
@@ -100,7 +102,7 @@ Respond ONLY in JSON format:
         
         prompt = f"""Summarize the following text in {max_length} characters or less:
 
-{content}
+{content[:2000]}
 
 Summary:"""
         
