@@ -296,6 +296,8 @@ class EventOrchestrator:
         with self.app.app_context():
             event = CommandEvent(
                 command=command,
+                # When it ran, from the history file, not when capture read it
+                timestamp=command_data['timestamp'],
                 user_name=command_data.get('user'),
                 working_directory=command_data.get('cwd'),
                 exit_code=command_data.get('exit_code'),

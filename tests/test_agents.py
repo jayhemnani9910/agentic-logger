@@ -253,3 +253,17 @@ def test_failed_save_is_retried_on_next_check():
     watcher._check_clipboard()
 
     assert saved == ['copied']
+
+
+def test_command_keeps_its_history_time(app, orchestrator):
+    from datetime import datetime
+    from models_extended import CommandEvent
+
+    ran_at = datetime(2026, 1, 2, 3, 4, 5)
+    orchestrator._on_command_event({'command': 'make history', 'shell': 'bash', 'timestamp': ran_at})
+
+    with app.app_context():
+        saved = CommandEvent.query.filter_by(command='make history').one()
+        assert saved.timestamp == ran_at
+        orchestrator.db.session.delete(saved)
+        orchestrator.db.session.commit()
