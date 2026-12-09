@@ -57,6 +57,13 @@ Everything else works without it.
 | Shell commands | New lines in your bash or zsh history | Nothing extra |
 
 Exit codes show as unknown, because shell history does not record them.
+Bash writes history only when a shell exits, so commands show up late. To save each command right away, add this to `~/.bashrc`:
+
+```bash
+PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+```
+
+For zsh, `setopt INC_APPEND_HISTORY` in `~/.zshrc` does the same.
 Other Wayland desktops are not supported for window tracking yet.
 
 ## How it works
