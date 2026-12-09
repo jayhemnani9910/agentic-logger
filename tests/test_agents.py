@@ -370,3 +370,25 @@ def test_a_command_that_never_saves_is_dropped_in_the_end():
         logger._deliver_pending(save)
 
     assert saved == ['good'] and logger.pending == []
+
+
+def test_copies_left_unanalysed_are_queued_again(app, orchestrator):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        rows = [ClipboardEvent(raw_content='left over'), ClipboardEvent(raw_content=SENSITIVE_PLACEHOLDER),
+                ClipboardEvent(raw_content='already done', embedding=[1.0])]
+        db.session.add_all(rows)
+        db.session.commit()
+        left_over, placeholder, done = (row.id for row in rows)
+
+    orchestrator.queue_unfinished_analysis()
+    queued = []
+    while not orchestrator.analysis_queue.empty():
+        queued.append(orchestrator.analysis_queue.get())
+
+    assert left_over in queued and placeholder not in queued and done not in queued
+    with app.app_context():
+        ClipboardEvent.query.filter(ClipboardEvent.id.in_([left_over, placeholder, done])).delete(synchronize_session=False)
+        db.session.commit()

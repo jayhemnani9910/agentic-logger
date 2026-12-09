@@ -230,6 +230,17 @@ class EventOrchestrator:
                 self.db.session.commit()
             print(f"   Analysed event {event_id}, summary: {bool(summary)}")
 
+    def queue_unfinished_analysis(self, limit: int = 100) -> int:
+        """Queue the newest copies saved without an embedding, e.g. when capture stopped before analysing them"""
+        with self.app.app_context():
+            ids = [event_id for (event_id,) in self.db.session.query(ClipboardEvent.id).filter(
+                ClipboardEvent.embedding.is_(None),
+                ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
+            ).order_by(ClipboardEvent.id.desc()).limit(limit)]
+        for event_id in ids:
+            self.analysis_queue.put(event_id)
+        return len(ids)
+
     def remove_deleted_images(self):
         """Remove image files of events deleted through the API, which cannot reach this folder"""
         with self.app.app_context():
@@ -335,6 +346,8 @@ class EventOrchestrator:
 
         self.analysis_thread = threading.Thread(target=self._analysis_loop, daemon=True)
         self.analysis_thread.start()
+        if unfinished := self.queue_unfinished_analysis():
+            print(f"   Analysing {unfinished} copies saved without it")
         self._stop_event.clear()
         threading.Thread(target=self._cleanup_loop, daemon=True).start()
         self.clipboard_watcher.start()
