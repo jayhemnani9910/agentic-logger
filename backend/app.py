@@ -16,6 +16,8 @@ def create_app(config_name='production'):
     cfg = config_map.get(config_name, config_map['default'])
     app.config.from_object(cfg)
     app.json.sort_keys = False  # type: ignore[attr-defined]
+    # Refuse other Host names, so a web page cannot reach the API through DNS rebinding
+    app.config['TRUSTED_HOSTS'] = os.getenv('TRUSTED_HOSTS', 'localhost,127.0.0.1').split(',')
     
     # Initialize extensions
     db.init_app(app)

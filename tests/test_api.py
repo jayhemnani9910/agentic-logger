@@ -114,3 +114,9 @@ def test_session_counts_its_events(client):
     client.post('/api/events', json={'event_type': 'info', 'agent_id': 'counter'})
 
     assert client.get('/api/sessions/counter').get_json()['event_count'] == 2
+
+
+def test_other_host_names_are_refused(client):
+    assert client.get('/health', headers={'Host': 'localhost:8000'}).status_code == 200
+    assert client.get('/health', headers={'Host': '127.0.0.1:8000'}).status_code == 200
+    assert client.get('/health', headers={'Host': 'evil.example:8000'}).status_code == 400

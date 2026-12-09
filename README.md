@@ -80,7 +80,7 @@ Search in two ways from the dashboard. Press Enter to search by meaning, or Shif
 
 - Nothing leaves your machine. Summaries use your local Ollama, and embeddings run locally after a one-time model download.
 - Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password copied from a password manager is **not** caught.
-- All ports are published on `127.0.0.1` only. The API has no login, so do not expose it to a network.
+- All ports are published on `127.0.0.1` only, and the API answers only to `localhost` and `127.0.0.1`, so a web page cannot reach it through DNS rebinding. The API has no login, so do not expose it to a network.
 
 ## Configuration
 
@@ -93,6 +93,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional.
 | `POSTGRES_PASSWORD` | `postgres` | Database password |
 | `POSTGRES_URL` | Local Docker database | Database that capture writes to |
 | `CORS_ORIGINS` | `http://localhost:3000` and `http://127.0.0.1:3000` | Pages allowed to call the API |
+| `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
 | `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept |
 
 ## API
