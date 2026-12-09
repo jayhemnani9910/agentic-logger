@@ -267,3 +267,22 @@ def test_command_keeps_its_history_time(app, orchestrator):
         assert saved.timestamp == ran_at
         orchestrator.db.session.delete(saved)
         orchestrator.db.session.commit()
+
+
+def test_nothing_is_saved_while_paused(app, orchestrator, tmp_path, monkeypatch):
+    from datetime import datetime
+    from agents import orchestrator as orchestrator_module
+    from models_extended import ActivityEvent, ClipboardEvent, CommandEvent
+
+    pause_file = tmp_path / 'paused'
+    pause_file.touch()
+    monkeypatch.setattr(orchestrator_module, 'PAUSE_FILE', str(pause_file))
+
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'paused copy'})
+    orchestrator._on_activity_event({'window_title': 'Paused', 'application': 'Paused', 'timestamp': datetime.utcnow()})
+    orchestrator._on_command_event({'command': 'paused command', 'timestamp': datetime.utcnow()})
+
+    with app.app_context():
+        assert ClipboardEvent.query.filter_by(raw_content='paused copy').count() == 0
+        assert ActivityEvent.query.filter_by(application='Paused').count() == 0
+        assert CommandEvent.query.filter_by(command='paused command').count() == 0

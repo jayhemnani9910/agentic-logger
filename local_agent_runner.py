@@ -95,6 +95,8 @@ def main():
 
     print("\n🎯 Local agents are monitoring...")
     print("🌐 Frontend at http://localhost:3000 will show the data")
+    if orchestrator.paused():
+        print("⏸️  Paused: nothing is saved until ./capture.sh resume")
     print("\nPress Ctrl+C to stop")
 
     try:

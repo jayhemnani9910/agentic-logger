@@ -33,6 +33,9 @@ def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
                          for field in WINDOW_FIELDS if window.get(field)}}
 
 
+# While this file exists nothing is captured; ./capture.sh pause and resume create and remove it
+PAUSE_FILE = os.path.expanduser('~/.local/share/agentic_logger/paused')
+
 # Events older than this many days are deleted; 0 keeps everything
 RETENTION_DAYS = int(os.getenv('RETENTION_DAYS', '0'))
 
@@ -152,8 +155,14 @@ class EventOrchestrator:
             },
         )
 
+    @staticmethod
+    def paused() -> bool:
+        return os.path.exists(PAUSE_FILE)
+
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
+        if self.paused():
+            return
         print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
 
         if clipboard_data['type'] == 'text':
@@ -270,6 +279,8 @@ class EventOrchestrator:
 
     def _on_activity_event(self, activity_data: Dict[str, Any]):
         """Handle activity change event"""
+        if self.paused():
+            return
         activity_data = filter_window(activity_data) or activity_data
         print(f"\n🪟 Activity: {activity_data['application']}")
 
@@ -290,6 +301,8 @@ class EventOrchestrator:
 
     def _on_command_event(self, command_data: Dict[str, Any]):
         """Handle command execution event"""
+        if self.paused():
+            return
         command = filter_sensitive_content(command_data['command'])
         print(f"\n💻 Command: {command[:100]}")
 

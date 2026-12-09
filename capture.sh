@@ -3,6 +3,13 @@
 set -e
 cd "$(dirname "$0")"
 
+# ./capture.sh pause stops saving anything until ./capture.sh resume, even across restarts
+PAUSE_FILE="$HOME/.local/share/agentic_logger/paused"
+case "$1" in
+    pause) mkdir -p "$(dirname "$PAUSE_FILE")" && touch "$PAUSE_FILE" && echo "Capture paused"; exit 0 ;;
+    resume) rm -f "$PAUSE_FILE" && echo "Capture resumed"; exit 0 ;;
+esac
+
 if [ ! -x .venv/bin/python ]; then
     echo "First run: installing capture dependencies (a few minutes)..."
     if command -v uv &> /dev/null; then
