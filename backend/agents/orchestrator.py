@@ -218,6 +218,8 @@ class EventOrchestrator:
             if not event or not event.raw_content:
                 return
             text = event.raw_content
+            # End the read transaction, so no connection sits idle in one while Ollama works
+            self.db.session.commit()
             summary, tags, embedding = self._analyse(text)
             # Deleted or scrubbed while Ollama was busy: do not write the old text's summary back
             self.db.session.refresh(event)
@@ -265,10 +267,10 @@ class EventOrchestrator:
         return deleted
 
     def _cleanup_loop(self):
-        last_retention = 0.0
+        last_retention: Optional[float] = None
         while not self._stop_event.wait(30):
             try:
-                if RETENTION_DAYS > 0 and time.monotonic() - last_retention > 3600:
+                if RETENTION_DAYS > 0 and (last_retention is None or time.monotonic() - last_retention > 3600):
                     last_retention = time.monotonic()
                     if deleted := self.remove_old_events(RETENTION_DAYS):
                         print(f"   Deleted {deleted} events older than {RETENTION_DAYS} days")
