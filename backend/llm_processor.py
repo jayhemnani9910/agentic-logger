@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 OLLAMA_URL = os.getenv('OLLAMA_URL', 'http://localhost:11434')
 OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'qwen3.5:4b')
+# A summary that failed, for example because Ollama was down, is tried again after this many seconds
+RETRY_AFTER = 600
 
 
 def _load_metadata(raw_metadata) -> Dict[str, Any]:
@@ -254,10 +256,16 @@ class ProcessingQueue:
         self.db = db
         self.processor = OllamaProcessor(ollama_url=ollama_url)
         self.logger = logging.getLogger(__name__)
-        # Events that failed are skipped until restart, so they do not block newer ones
-        self.failed_clipboard_ids: set[int] = set()
-        self.failed_command_ids: set[int] = set()
+        # Event id -> when it failed; skipped for RETRY_AFTER, so they do not block newer ones
+        self.failed_clipboard_ids: Dict[int, float] = {}
+        self.failed_command_ids: Dict[int, float] = {}
     
+    @staticmethod
+    def _recent_failures(failed: Dict[int, float]) -> list:
+        """Ids that failed within RETRY_AFTER seconds; older ones are tried again"""
+        cutoff = time.monotonic() - RETRY_AFTER
+        return [event_id for event_id, failed_at in failed.items() if failed_at > cutoff]
+
     def process_clipboard_event(self, event_id: int) -> bool:
         """
         Process a clipboard event with LLM
@@ -304,22 +312,23 @@ class ProcessingQueue:
             # Analyze sentiment
             sentiment = self.processor.analyze_sentiment(event.raw_content)
 
-            # Deleted or scrubbed while Ollama was busy: do not write the old text's summary back
+            # Write only while the text is unchanged, so a scrub or delete during analysis wins,
+            # and add sentiment to the metadata as it is now, not as it was before analysis
             text = event.raw_content
-            self.db.session.refresh(event)
-            if event.raw_content != text:
+            self.db.session.expire_all()
+            current = self.db.session.get(ClipboardEvent, event_id)
+            if not current or current.raw_content != text:
                 return False
-
-            # Update event
-            event.processed_summary = summary
-            event.tags = ','.join(tags) if tags else ''
-            
-            # Add sentiment to metadata
+            metadata = _load_metadata(current.event_metadata)
             if sentiment:
                 metadata['sentiment'] = sentiment
-                event.event_metadata = metadata
-            
+            updated = ClipboardEvent.query.filter(
+                ClipboardEvent.id == event_id, ClipboardEvent.raw_content == text
+            ).update({'processed_summary': summary, 'tags': ','.join(tags) if tags else '',
+                      'event_metadata': metadata}, synchronize_session=False)
             self.db.session.commit()
+            if not updated:
+                return False
             self.logger.info(f'Processed clipboard event {event_id}: {len(summary)} char summary, {len(tags)} tags')
             return True
             
@@ -352,11 +361,19 @@ class ProcessingQueue:
             if not tags:
                 return False
             
-            metadata = _load_metadata(event.event_metadata)
+            # Same guard as for clipboard events
+            command = event.command
+            self.db.session.expire_all()
+            current = self.db.session.get(CommandEvent, event_id)
+            if not current or current.command != command:
+                return False
+            metadata = _load_metadata(current.event_metadata)
             metadata['command_tags'] = tags
-            event.event_metadata = json.dumps(metadata)
-            
+            updated = CommandEvent.query.filter(CommandEvent.id == event_id, CommandEvent.command == command) \
+                .update({'event_metadata': json.dumps(metadata)}, synchronize_session=False)
             self.db.session.commit()
+            if not updated:
+                return False
             self.logger.info(f'Processed command event {event_id}: extracted {len(tags)} tags')
             return True
             
@@ -382,7 +399,7 @@ class ProcessingQueue:
             if event_type in ('clipboard', 'all'):
                 # Find unprocessed clipboard events
                 unprocessed = _unprocessed_clipboard_query().filter(
-                    ClipboardEvent.id.notin_(self.failed_clipboard_ids)
+                    ClipboardEvent.id.notin_(self._recent_failures(self.failed_clipboard_ids))
                 ).limit(limit).all()
                 
                 for event in unprocessed:
@@ -390,14 +407,14 @@ class ProcessingQueue:
                         stats['processed'] += 1
                     else:
                         stats['failed'] += 1
-                        self.failed_clipboard_ids.add(event.id)
+                        self.failed_clipboard_ids[event.id] = time.monotonic()
             
             if event_type in ('command', 'all'):
                 # Find command events without tags
                 unprocessed = CommandEvent.query.filter(
                     (CommandEvent.event_metadata == None) |
                     CommandEvent.event_metadata.notlike('%"command_tags"%'),
-                    CommandEvent.id.notin_(self.failed_command_ids)
+                    CommandEvent.id.notin_(self._recent_failures(self.failed_command_ids))
                 ).order_by(CommandEvent.id).limit(limit).all()
                 
                 for event in unprocessed:
@@ -405,7 +422,7 @@ class ProcessingQueue:
                         stats['processed'] += 1
                     else:
                         stats['failed'] += 1
-                        self.failed_command_ids.add(event.id)
+                        self.failed_command_ids[event.id] = time.monotonic()
         
         except Exception as e:
             self.db.session.rollback()

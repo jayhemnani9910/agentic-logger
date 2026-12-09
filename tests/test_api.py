@@ -379,3 +379,53 @@ def test_searches_survive_odd_rows(app, client, monkeypatch):
 
     assert semantic.status_code == 200 and 'zero vector' not in str(semantic.get_json())
     assert keyword.status_code == 200 and keyword.get_json()['count'] == 1
+
+
+def test_failed_summaries_are_tried_again_later(app, monkeypatch):
+    import llm_processor
+    from extensions import db
+    from llm_processor import ProcessingQueue
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        db.session.query(ClipboardEvent).delete()
+        db.session.add(ClipboardEvent(raw_content='needs a summary'))
+        db.session.commit()
+        queue = ProcessingQueue(db)
+        ollama_up = False
+        queue.processor.generate_summary = lambda content, content_type: 'sum' if ollama_up else ''
+        queue.processor.extract_tags = lambda content, summary: []
+        queue.processor.analyze_sentiment = lambda content: {}
+
+        assert queue.process_unprocessed_events(limit=1)['failed'] == 1
+        ollama_up = True
+        assert queue.process_unprocessed_events(limit=1)['processed'] == 0
+        monkeypatch.setattr(llm_processor, 'RETRY_AFTER', 0)
+        assert queue.process_unprocessed_events(limit=1)['processed'] == 1
+
+
+def test_summary_is_not_written_over_a_scrubbed_window(app):
+    from extensions import db
+    from llm_processor import ProcessingQueue
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        event = ClipboardEvent(raw_content='plain note', event_metadata={'activity': {'window': 'API_KEY=abc'}})
+        db.session.add(event)
+        db.session.commit()
+        event_id = event.id
+        queue = ProcessingQueue(db)
+
+        def summary_while_scrubbing(content, content_type):
+            stored = db.session.get(ClipboardEvent, event_id)
+            stored.event_metadata = {'activity': {'window': '[SENSITIVE_CONTENT_FILTERED]'}}
+            db.session.commit()
+            return 'sum'
+
+        queue.processor.generate_summary = summary_while_scrubbing
+        queue.processor.extract_tags = lambda content, summary: ['tag']
+        queue.processor.analyze_sentiment = lambda content: {'mood': 'calm'}
+
+        assert queue.process_clipboard_event(event_id)
+        saved = db.session.get(ClipboardEvent, event_id).event_metadata
+        assert saved['activity']['window'] == '[SENSITIVE_CONTENT_FILTERED]' and saved['sentiment'] == {'mood': 'calm'}
