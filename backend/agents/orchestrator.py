@@ -13,8 +13,9 @@ from typing import Any, Dict, Optional, Tuple
 
 import psutil
 
+import images
+
 from agents.clipboard_watcher import ClipboardWatcher, ClipboardEventExtractor
-from agents import ocr_agent
 from agents.ocr_agent import OCRAgent, filter_sensitive_content, SENSITIVE_PLACEHOLDER
 from agents.activity_watcher import ActivityWatcher
 from agents.command_logger import CommandLogger
@@ -216,7 +217,12 @@ class EventOrchestrator:
             event = self.db.session.get(ClipboardEvent, event_id)
             if not event or not event.raw_content:
                 return
-            summary, tags, embedding = self._analyse(event.raw_content)
+            text = event.raw_content
+            summary, tags, embedding = self._analyse(text)
+            # Deleted or scrubbed while Ollama was busy: do not write the old text's summary back
+            self.db.session.refresh(event)
+            if event.raw_content != text:
+                return
             if summary or tags or embedding:
                 event.processed_summary = summary
                 event.tags = tags
@@ -226,15 +232,8 @@ class EventOrchestrator:
 
     def remove_deleted_images(self):
         """Remove image files of events deleted through the API, which cannot reach this folder"""
-        image_dir = os.path.realpath(ocr_agent.IMAGE_DIR)
         with self.app.app_context():
-            for deleted in DeletedImage.query.all():
-                path = os.path.realpath(deleted.path)
-                still_used = ClipboardEvent.query.filter_by(image_path=deleted.path).first()
-                if not still_used and path.startswith(image_dir + os.sep) and os.path.exists(path):
-                    os.remove(path)
-                self.db.session.delete(deleted)
-            self.db.session.commit()
+            images.remove_deleted_images()
 
     def remove_old_events(self, days: int) -> int:
         """Delete events older than days, and their images once unused. Returns how many were deleted."""

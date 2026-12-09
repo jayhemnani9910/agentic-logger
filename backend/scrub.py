@@ -1,11 +1,10 @@
 """
 Re-run the credential filter over events that are already saved
 """
-import os
-
 from agents.ocr_agent import SENSITIVE_PLACEHOLDER, filter_sensitive_content
 from extensions import db
-from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, OCRResult
+from images import remove_deleted_images
+from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
 
 WINDOW_FIELDS = ('window_title', 'application', 'url')
 
@@ -28,9 +27,9 @@ def _scrub_fields(row, fields) -> bool:
 def _scrub_clipboard(event: ClipboardEvent) -> bool:
     changed = _scrub_fields(event, ('source_app', 'source_url'))
 
-    activity = (event.event_metadata or {}).get('activity') or {}
+    metadata = dict(event.event_metadata or {})
+    activity = metadata.get('activity') or {}
     if any(_filtered(value) != value for value in activity.values()):
-        metadata = dict(event.event_metadata)
         metadata['activity'] = {key: _filtered(value) for key, value in activity.items()}
         event.event_metadata = metadata
         changed = True
@@ -44,7 +43,13 @@ def _scrub_clipboard(event: ClipboardEvent) -> bool:
         event.processed_summary = event.tags = event.embedding = None
         for ocr in ocr_rows:
             ocr.extracted_text = SENSITIVE_PLACEHOLDER
+        if event.image_path:
+            db.session.add(DeletedImage(path=event.image_path))
         event.image_path = None
+        # The content hash and sentiment were also made from the secret
+        metadata.pop('sentiment', None)
+        metadata['content'] = {'content_length': len(SENSITIVE_PLACEHOLDER), 'line_count': 1, 'word_count': 1}
+        event.event_metadata = metadata
         changed = True
     return changed
 
@@ -52,14 +57,10 @@ def _scrub_clipboard(event: ClipboardEvent) -> bool:
 def scrub(apply: bool = False) -> dict:
     """Find saved events holding credentials; replace them only when apply is True. Needs an app context."""
     found = {'clipboard': [], 'activity': [], 'commands': []}
-    image_paths = set()
 
     for event in ClipboardEvent.query.order_by(ClipboardEvent.id):
-        image_path = event.image_path
         if _scrub_clipboard(event):
             found['clipboard'].append(event.id)
-            if image_path and not event.image_path:
-                image_paths.add(image_path)
     for event in ActivityEvent.query.order_by(ActivityEvent.id):
         if _scrub_fields(event, WINDOW_FIELDS):
             found['activity'].append(event.id)
@@ -71,9 +72,7 @@ def scrub(apply: bool = False) -> dict:
         db.session.rollback()
         return found
 
+    # Images are queued in the same commit, so an interrupted run still removes them later
     db.session.commit()
-    # Remove an image only when no other event still points to it
-    for path in image_paths:
-        if not ClipboardEvent.query.filter_by(image_path=path).first() and os.path.exists(path):
-            os.remove(path)
+    remove_deleted_images()
     return found

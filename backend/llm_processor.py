@@ -303,7 +303,13 @@ class ProcessingQueue:
             
             # Analyze sentiment
             sentiment = self.processor.analyze_sentiment(event.raw_content)
-            
+
+            # Deleted or scrubbed while Ollama was busy: do not write the old text's summary back
+            text = event.raw_content
+            self.db.session.refresh(event)
+            if event.raw_content != text:
+                return False
+
             # Update event
             event.processed_summary = summary
             event.tags = ','.join(tags) if tags else ''

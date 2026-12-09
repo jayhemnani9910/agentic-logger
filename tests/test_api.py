@@ -122,16 +122,19 @@ def test_other_host_names_are_refused(client):
     assert client.get('/health', headers={'Host': 'evil.example:8000'}).status_code == 400
 
 
-def test_scrub_finds_and_replaces_saved_credentials(app, tmp_path):
+def test_scrub_finds_and_replaces_saved_credentials(app, tmp_path, monkeypatch):
+    from agents import ocr_agent
     from extensions import db
     from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, OCRResult
     from scrub import scrub
 
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
     image = tmp_path / 'secret.png'
     image.write_bytes(b'png')
     with app.app_context():
         clipboard = ClipboardEvent(raw_content='POSTGRES_PASSWORD=x', processed_summary='a password',
-                                   embedding=[1.0], image_path=str(image))
+                                   embedding=[1.0], image_path=str(image),
+                                   event_metadata={'content': {'content_hash': 'hash of the secret'}, 'sentiment': 'calm'})
         clean = ClipboardEvent(raw_content='plain words')
         command = CommandEvent(command='export GITHUB_TOKEN=abc')
         window = ActivityEvent(window_title='https://u:pw@example.com', application='Firefox')
@@ -153,6 +156,7 @@ def test_scrub_finds_and_replaces_saved_credentials(app, tmp_path):
         saved = db.session.get(ClipboardEvent, ids[0])
         assert saved.raw_content == '[SENSITIVE_CONTENT_FILTERED]'
         assert saved.processed_summary is None and saved.embedding is None and saved.image_path is None
+        assert 'content_hash' not in saved.event_metadata['content'] and 'sentiment' not in saved.event_metadata
         assert saved.ocr_results[0].extracted_text == '[SENSITIVE_CONTENT_FILTERED]'
         assert db.session.get(ClipboardEvent, ids[1]).raw_content == 'plain words'
         assert db.session.get(CommandEvent, ids[2]).command == '[SENSITIVE_CONTENT_FILTERED]'
@@ -317,3 +321,20 @@ def test_command_list_uses_the_time_commands_ran(app, client):
     commands = [e['command'] for e in client.get('/api/commands?hours=1').get_json()['data']]
 
     assert 'ran yesterday' not in commands
+
+
+def test_scrub_never_removes_images_outside_the_image_folder(app, tmp_path, monkeypatch):
+    from agents import ocr_agent
+    from extensions import db
+    from models_extended import ClipboardEvent
+    from scrub import scrub
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path / 'images'))
+    outside = tmp_path / 'notes.png'
+    outside.write_bytes(b'png')
+    with app.app_context():
+        db.session.add(ClipboardEvent(raw_content='API_KEY=outside', image_path=str(outside)))
+        db.session.commit()
+        scrub(apply=True)
+
+    assert outside.exists()

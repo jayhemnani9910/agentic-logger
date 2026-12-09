@@ -305,3 +305,29 @@ def test_copies_marked_by_a_password_manager_are_skipped(monkeypatch):
     watcher._check_clipboard()
 
     assert saved == []
+
+
+def test_analysis_is_not_written_over_a_scrubbed_copy(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        event = ClipboardEvent(raw_content='TOKEN=abc')
+        db.session.add(event)
+        db.session.commit()
+        event_id = event.id
+
+    def analyse_while_scrubbed(text):
+        with app.app_context():
+            db.session.get(ClipboardEvent, event_id).raw_content = SENSITIVE_PLACEHOLDER
+            db.session.commit()
+        return f'summary of {text}', 'secret', [1.0]
+
+    monkeypatch.setattr(orchestrator, '_analyse', analyse_while_scrubbed)
+    orchestrator.analyse_clipboard_event(event_id)
+
+    with app.app_context():
+        saved = db.session.get(ClipboardEvent, event_id)
+        assert saved.processed_summary is None and saved.embedding is None
+        db.session.delete(saved)
+        db.session.commit()
