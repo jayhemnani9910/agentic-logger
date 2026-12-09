@@ -85,7 +85,7 @@ def main():
     except Exception as e:
         print(f"❌ Cannot connect to database: {e}")
         print("Make sure Docker containers are running:")
-        print("   docker compose up -d postgres redis")
+        print("   docker compose up -d postgres")
         sys.exit(1)
 
     if '--scrub' in sys.argv:

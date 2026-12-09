@@ -27,7 +27,6 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       - FLASK_ENV=production
-      - REDIS_URL=redis://redis:6379
       - POSTGRES_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/agentic_logger
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       - TRUSTED_HOSTS=${TRUSTED_HOSTS:-localhost,127.0.0.1}
@@ -36,8 +35,6 @@ services:
       - LOG_LEVEL=INFO
     restart: unless-stopped
     depends_on:
-      redis:
-        condition: service_healthy
       postgres:
         condition: service_healthy
     volumes:
@@ -52,23 +49,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-
-  # Redis Cache & Message Broker
-  redis:
-    image: redis:7-alpine
-    container_name: agentic-logger-redis
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes
-    networks:
-      - agentic-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
 
   # PostgreSQL Database
   postgres:
@@ -92,7 +72,6 @@ services:
       retries: 5
 
 volumes:
-  redis_data:
   postgres_data:
   huggingface_cache:
 
