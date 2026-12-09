@@ -20,6 +20,8 @@ from agents.ocr_agent import SENSITIVE_PLACEHOLDER, filter_sensitive_content
     'postgresql://user:hunter2@db.example.com/app',
     'curl -u admin:hunter2 https://example.com',
     '{"password": "hunter2"}',
+    'PGPASSWORD=hunter2 psql',
+    'curl --user=admin:hunter2 https://example.com',
     "{'api_key': 'abc123'}",
 ])
 def test_credentials_are_filtered(text):
@@ -27,7 +29,9 @@ def test_credentials_are_filtered(text):
 
 
 @pytest.mark.parametrize('text', ['pwd', 'my keyboard key is stuck', 'a secret recipe', 'max_tokens=4096',
-                                  'https://example.com/path', 'git@github.com:user/repo.git'])
+                                  'https://example.com/path', 'git@github.com:user/repo.git',
+                                  'docker run -u 1000:1000 alpine', 'rsync -u host:path .', 'OLDPWD=/home/me',
+                                  'secretary: Ann'])
 def test_ordinary_text_is_kept(text):
     assert filter_sensitive_content(text) == text
 

@@ -16,15 +16,16 @@ IMAGE_DIR = os.path.expanduser(os.getenv('IMAGE_DIR', '~/.local/share/agentic_lo
 
 SENSITIVE_PATTERNS = [
     re.compile(pattern, re.IGNORECASE) for pattern in (
-        # Also matches the end of names like POSTGRES_PASSWORD or AWS_SECRET_ACCESS_KEY
-        r"(?:\b|(?<=_))(password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?token|access[_-]?key)"
+        # Also the end of names like PGPASSWORD, POSTGRES_PASSWORD or AWS_SECRET_ACCESS_KEY;
+        # pwd only as a whole word, so OLDPWD=/home/me is kept
+        r"((?:\b|(?<=_))pwd|password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?token|access[_-]?key)"
         r"\b[\"']?\s*[:=]\s*\S+",  # also quoted keys, as in JSON
         r"\bbearer\s+[a-z0-9._~+/-]{10,}",
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
         r"\b(credit card|ssn|social security)\b",
         r"\b(sk-[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{36}|github_pat_[a-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b",
         r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:[^\s/@]+@",  # user:password@ in a URL
-        r"(?:^|\s)(-u|--user)\s+\S+:\S+",  # curl -u user:password
+        r"\b(curl|wget)\b.*\s(-u|--user)[\s=]*\S+:\S+",  # curl -u user:password, not docker -u 1000:1000
     )
 ]
 
