@@ -43,7 +43,7 @@ def create_event():
         
         db.session.add(event)
         if event.agent_id:
-            AgentSession.query.filter_by(agent_id=event.agent_id).update(
+            AgentSession.query.filter_by(agent_id=event.agent_id, status='active').update(
                 {AgentSession.event_count: AgentSession.event_count + 1})
         db.session.commit()
 

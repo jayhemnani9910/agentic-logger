@@ -448,3 +448,61 @@ def test_scrub_drops_command_tags_and_clears_embedding(app):
         raw = db.session.execute(text('SELECT embedding IS NULL FROM clipboard_events WHERE id = :id'),
                                  {'id': copy.id}).scalar()
         assert raw
+
+
+def test_keyword_search_matches_words_in_any_order(app, client):
+    from extensions import db
+    from models_extended import CommandEvent
+
+    with app.app_context():
+        db.session.add(CommandEvent(command='docker compose logs backend'))
+        db.session.commit()
+
+    found = client.post('/api/search', json={'query': 'backend docker'}).get_json()['data']
+    missing = client.post('/api/search', json={'query': 'backend kubectl'}).get_json()['data']
+
+    assert [r['summary'] for r in found] == ['docker compose logs backend'] and missing == []
+
+
+def test_stats_count_commands_by_when_they_ran(app, client):
+    from datetime import datetime, timedelta
+    from extensions import db
+    from models_extended import CommandEvent
+
+    before = client.get('/api/stats?hours=1').get_json()['counts']['commands']
+    with app.app_context():
+        db.session.add(CommandEvent(command='old one', timestamp=datetime.utcnow() - timedelta(days=2)))
+        db.session.commit()
+
+    assert client.get('/api/stats?hours=1').get_json()['counts']['commands'] == before
+
+
+def test_commands_from_one_second_stay_in_order(app, client):
+    from datetime import datetime
+    from extensions import db
+    from models_extended import CommandEvent
+
+    second = datetime.utcnow().replace(microsecond=0)
+    with app.app_context():
+        db.session.add_all([CommandEvent(command=f'same second {n}', timestamp=second) for n in range(3)])
+        db.session.commit()
+
+    listed = [e['command'] for e in client.get('/api/commands?search=same+second').get_json()['data']]
+
+    assert listed == ['same second 2', 'same second 1', 'same second 0']
+
+
+def test_completed_session_count_does_not_change(client):
+    client.post('/api/sessions', json={'agent_id': 'finished'})
+    client.post('/api/events', json={'event_type': 'info', 'agent_id': 'finished'})
+    client.put('/api/sessions/finished', json={'status': 'completed'})
+    client.post('/api/events', json={'event_type': 'info', 'agent_id': 'finished'})
+
+    assert client.get('/api/sessions/finished').get_json()['event_count'] == 1
+
+
+def test_empty_trusted_hosts_keeps_the_default(monkeypatch):
+    from app import env_list
+
+    monkeypatch.setenv('TRUSTED_HOSTS', ' , ')
+    assert env_list('TRUSTED_HOSTS', 'localhost,127.0.0.1') == ['localhost', '127.0.0.1']

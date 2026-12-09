@@ -16,6 +16,8 @@ SCHEMA_UPGRADES = [
     "ALTER TABLE clipboard_events ADD COLUMN IF NOT EXISTS embedding JSON",
     "ALTER TABLE clipboard_events ADD COLUMN IF NOT EXISTS event_metadata JSON",
     "ALTER TABLE clipboard_events ALTER COLUMN tags TYPE VARCHAR(1000) USING tags::text",
+    "CREATE TABLE IF NOT EXISTS deleted_images (id SERIAL PRIMARY KEY, path VARCHAR(500) NOT NULL, "
+    "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
     "UPDATE clipboard_events SET event_metadata = (event_metadata #>> '{}')::json "
     "WHERE json_typeof(event_metadata) = 'string'",
 ]

@@ -11,7 +11,7 @@ Provides REST endpoints for:
 
 from flask import request, jsonify
 from datetime import datetime, timedelta
-from sqlalchemy import cast, func, desc
+from sqlalchemy import and_, cast, func, desc, or_
 from sqlalchemy.dialects.postgresql import JSONB
 import json
 
@@ -27,6 +27,12 @@ except ImportError:
     )
     from .models import db
     from .extensions import utc_iso
+
+
+def _matches_all_words(columns, query_text):
+    """Every word of the query appears in at least one of the columns, in any order"""
+    words = [f'%{_escape_like(word)}%' for word in query_text.split()]
+    return and_(*[or_(*[column.ilike(word) for column in columns]) for word in words])
 
 
 def _escape_like(s):
@@ -283,7 +289,8 @@ def register_extended_routes(app):
                     query = query.filter(CommandEvent.exit_code != 0)
             
             total = query.count()
-            events = query.order_by(desc(CommandEvent.timestamp)).limit(limit).offset(offset).all()
+            # History times have one-second steps; the id keeps commands from one second in order
+            events = query.order_by(desc(CommandEvent.timestamp), desc(CommandEvent.id)).limit(limit).offset(offset).all()
             
             # Parse metadata for response
             data = []
@@ -338,14 +345,12 @@ def register_extended_routes(app):
             results = []
             since = datetime.utcnow() - timedelta(hours=hours) if hours else datetime.min
             
-            escaped_query = _escape_like(query_text)
 
             # Search clipboard events
             if 'clipboard' in event_types:
                 clipboard_results = ClipboardEvent.query.filter(
-                    (ClipboardEvent.raw_content.ilike(f'%{escaped_query}%')) |
-                    (ClipboardEvent.processed_summary.ilike(f'%{escaped_query}%')) |
-                    (ClipboardEvent.tags.ilike(f'%{escaped_query}%')),
+                    _matches_all_words([ClipboardEvent.raw_content, ClipboardEvent.processed_summary,
+                                        ClipboardEvent.tags], query_text),
                     ClipboardEvent.timestamp >= since
                 ).order_by(ClipboardEvent.timestamp.desc()).limit(limit).all()
                 
@@ -363,9 +368,8 @@ def register_extended_routes(app):
             # Search activity events
             if 'activity' in event_types:
                 activity_results = ActivityEvent.query.filter(
-                    (ActivityEvent.window_title.ilike(f'%{escaped_query}%')) |
-                    (ActivityEvent.application.ilike(f'%{escaped_query}%')) |
-                    (ActivityEvent.url.ilike(f'%{escaped_query}%')),
+                    _matches_all_words([ActivityEvent.window_title, ActivityEvent.application, ActivityEvent.url],
+                                       query_text),
                     ActivityEvent.timestamp >= since
                 ).order_by(ActivityEvent.timestamp.desc()).limit(limit).all()
                 
@@ -383,7 +387,7 @@ def register_extended_routes(app):
             # Search command events
             if 'commands' in event_types:
                 command_results = CommandEvent.query.filter(
-                    CommandEvent.command.ilike(f'%{escaped_query}%'),
+                    _matches_all_words([CommandEvent.command], query_text),
                     CommandEvent.timestamp >= since
                 ).order_by(CommandEvent.timestamp.desc()).limit(limit).all()
                 
@@ -429,7 +433,7 @@ def register_extended_routes(app):
             ).count()
             
             command_count = CommandEvent.query.filter(
-                CommandEvent.created_at >= since
+                CommandEvent.timestamp >= since
             ).count()
             
             ocr_count = OCRResult.query.filter(

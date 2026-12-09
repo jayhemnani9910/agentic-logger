@@ -10,7 +10,9 @@ from extensions import db
 
 def env_list(name: str, default: str) -> list:
     """Comma separated setting, so 'localhost, 127.0.0.1' works too"""
-    return [item.strip() for item in (os.getenv(name) or default).split(',') if item.strip()]
+    items = [item.strip() for item in (os.getenv(name) or '').split(',') if item.strip()]
+    # An empty list would switch the check off, so fall back to the default
+    return items or [item.strip() for item in default.split(',')]
 
 
 def create_app(config_name='production'):
