@@ -146,7 +146,8 @@ class EventOrchestrator:
         """Process text clipboard event"""
         content = filter_sensitive_content(content)
         activity = self.activity_watcher.get_current()
-        content_type = ClipboardEventExtractor.get_content_type(content)
+        # The placeholder starts with '[', which would read as JSON
+        content_type = 'text' if content == SENSITIVE_PLACEHOLDER else ClipboardEventExtractor.get_content_type(content)
         event = self._clipboard_event(content, content_type, activity)
 
         with self.app.app_context():

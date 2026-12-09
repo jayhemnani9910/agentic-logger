@@ -95,3 +95,28 @@ def test_stop_ends_monitoring(logger):
     time.sleep(0.2)
 
     assert seen == []
+
+
+@pytest.fixture
+def orchestrator(app, monkeypatch):
+    from agents.orchestrator import EventOrchestrator
+    from extensions import db
+
+    for name in ('DISPLAY', 'WAYLAND_DISPLAY'):
+        monkeypatch.delenv(name, raising=False)
+    orchestrator = EventOrchestrator(app, db)
+    monkeypatch.setattr(orchestrator.llm_processor, '_check_ollama', lambda: False)
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embedding', lambda text: None)
+    monkeypatch.setattr(orchestrator.activity_watcher, 'get_current', lambda: None)
+    return orchestrator
+
+
+def test_filtered_credential_is_saved_as_text(app, orchestrator):
+    from models_extended import ClipboardEvent
+
+    orchestrator._process_text_event('password=hunter2')
+
+    with app.app_context():
+        event = ClipboardEvent.query.order_by(ClipboardEvent.id.desc()).first()
+        assert event.raw_content == SENSITIVE_PLACEHOLDER
+        assert event.content_type == 'text'
