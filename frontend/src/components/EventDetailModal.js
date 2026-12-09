@@ -136,7 +136,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted }) => {
             <div className="metrics-grid">
               <div className="metric">
                 <span className="metric-label">CPU</span>
-                <span className="metric-value">{systemState.cpu_percent ? `${systemState.cpu_percent.toFixed(1)}%` : 'N/A'}</span>
+                <span className="metric-value">{systemState.cpu_percent != null ? `${systemState.cpu_percent.toFixed(1)}%` : 'N/A'}</span>
               </div>
               <div className="metric">
                 <span className="metric-label">Memory</span>
@@ -194,7 +194,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted }) => {
             <div className="metrics-grid">
               <div className="metric">
                 <span className="metric-label">CPU</span>
-                <span className="metric-value">{systemState.cpu_percent ? `${systemState.cpu_percent.toFixed(1)}%` : 'N/A'}</span>
+                <span className="metric-value">{systemState.cpu_percent != null ? `${systemState.cpu_percent.toFixed(1)}%` : 'N/A'}</span>
               </div>
               <div className="metric">
                 <span className="metric-label">Memory</span>
@@ -237,7 +237,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted }) => {
 
             <div className="info-item">
               <label>Status:</label>
-              <span className={`status-badge ${data.basic?.success ? 'success' : 'error'}`}>
+              <span className={`status-badge ${data.basic?.exit_code == null ? '' : data.basic?.success ? 'success' : 'error'}`}>
                 {data.basic?.status} Exit Code: {data.basic?.exit_code ?? 'unknown'}
               </span>
             </div>
@@ -265,7 +265,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted }) => {
             <div className="metrics-grid">
               <div className="metric">
                 <span className="metric-label">CPU</span>
-                <span className="metric-value">{systemState.cpu_percent ? `${systemState.cpu_percent.toFixed(1)}%` : 'N/A'}</span>
+                <span className="metric-value">{systemState.cpu_percent != null ? `${systemState.cpu_percent.toFixed(1)}%` : 'N/A'}</span>
               </div>
               <div className="metric">
                 <span className="metric-label">Memory</span>
