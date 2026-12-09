@@ -1,7 +1,7 @@
 services:
   # Frontend UI
   ui:
-    image: node:18-alpine
+    image: node:24-alpine
     container_name: agentic-logger-ui
     ports:
       - "127.0.0.1:3000:3000"
