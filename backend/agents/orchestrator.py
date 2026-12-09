@@ -38,7 +38,7 @@ def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 PAUSE_FILE = os.path.expanduser('~/.local/share/agentic_logger/paused')
 
 # Events older than this many days are deleted; 0 keeps everything
-RETENTION_DAYS = int(os.getenv('RETENTION_DAYS', '0'))
+RETENTION_DAYS = int(os.getenv('RETENTION_DAYS') or 0)
 
 
 class EventOrchestrator:

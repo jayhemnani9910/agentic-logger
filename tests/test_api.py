@@ -338,3 +338,12 @@ def test_scrub_never_removes_images_outside_the_image_folder(app, tmp_path, monk
         scrub(apply=True)
 
     assert outside.exists()
+
+
+def test_comma_settings_allow_spaces(monkeypatch):
+    from app import env_list
+
+    monkeypatch.setenv('TRUSTED_HOSTS', 'localhost, 127.0.0.1 ,')
+    assert env_list('TRUSTED_HOSTS', 'x') == ['localhost', '127.0.0.1']
+    monkeypatch.setenv('TRUSTED_HOSTS', '')
+    assert env_list('TRUSTED_HOSTS', 'a,b') == ['a', 'b']

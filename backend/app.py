@@ -7,6 +7,12 @@ from flask_cors import CORS
 
 from extensions import db
 
+
+def env_list(name: str, default: str) -> list:
+    """Comma separated setting, so 'localhost, 127.0.0.1' works too"""
+    return [item.strip() for item in (os.getenv(name) or default).split(',') if item.strip()]
+
+
 def create_app(config_name='production'):
     """Application factory"""
     app = Flask(__name__)
@@ -17,11 +23,11 @@ def create_app(config_name='production'):
     app.config.from_object(cfg)
     app.json.sort_keys = False  # type: ignore[attr-defined]
     # Refuse other Host names, so a web page cannot reach the API through DNS rebinding
-    app.config['TRUSTED_HOSTS'] = os.getenv('TRUSTED_HOSTS', 'localhost,127.0.0.1').split(',')
+    app.config['TRUSTED_HOSTS'] = env_list('TRUSTED_HOSTS', 'localhost,127.0.0.1')
     
     # Initialize extensions
     db.init_app(app)
-    CORS(app, origins=os.getenv('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000').split(','))
+    CORS(app, origins=env_list('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000'))
     
     # Setup logging
     setup_logging(app)
