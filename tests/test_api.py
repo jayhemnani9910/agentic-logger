@@ -106,3 +106,11 @@ def test_failed_summaries_do_not_block_newer_events(app):
 
         assert first == {'processed': 0, 'failed': 1, 'skipped': 0}
         assert second == {'processed': 1, 'failed': 0, 'skipped': 0}
+
+
+def test_session_counts_its_events(client):
+    client.post('/api/sessions', json={'agent_id': 'counter'})
+    client.post('/api/events', json={'event_type': 'info', 'agent_id': 'counter'})
+    client.post('/api/events', json={'event_type': 'info', 'agent_id': 'counter'})
+
+    assert client.get('/api/sessions/counter').get_json()['event_count'] == 2

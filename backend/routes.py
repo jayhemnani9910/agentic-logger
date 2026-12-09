@@ -42,6 +42,9 @@ def create_event():
         )
         
         db.session.add(event)
+        if event.agent_id:
+            AgentSession.query.filter_by(agent_id=event.agent_id).update(
+                {AgentSession.event_count: AgentSession.event_count + 1})
         db.session.commit()
 
         return jsonify(event.to_dict()), 201
@@ -102,6 +105,7 @@ def create_session():
             session.status = 'active'
             session.started_at = datetime.utcnow()
             session.ended_at = None
+            session.event_count = 0
             session.info = data.get('info')
         else:
             session = AgentSession(agent_id=agent_id, info=data.get('info'))
