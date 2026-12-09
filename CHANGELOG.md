@@ -3,6 +3,38 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Delete any event from its detail view; its image file goes too.
+- `./capture.sh pause` and `./capture.sh resume`.
+- `RETENTION_DAYS` to delete old events, off by default.
+- `./scrub.sh` to run the credential filter over events saved before.
+- Copies that a password manager marks as secret are skipped.
+- Load more under full event lists, and search results open their details.
+
+### Changed
+
+- Copies are saved at once and summarised in the background.
+- Keyword search covers windows and commands, over all time.
+- Semantic search scores every copy and hides weak matches in the dashboard.
+- Commands are saved with the time they ran.
+- `capture.sh` reads `.env`. `setup.sh` copies `.env.example`.
+- Flask 3.1, torch 2.15, sentence-transformers 6.3, Node 24, and other updates with security fixes.
+- Ollama answers without its thinking step, so summaries take seconds, not minutes.
+
+### Fixed
+
+- Credentials in names like `POSTGRES_PASSWORD=`, in URLs, in `curl -u`, and in window titles were saved.
+- The API answered to any Host name, so a web page could read it through DNS rebinding.
+- Copied images were readable by other users.
+- A failed save lost the copy.
+- Filtered credentials were labelled as JSON.
+- Times were sent without a time zone.
+- Shell history: bash and zsh side by side, multi-line zsh commands, and trimmed history files.
+- Event counts on agent sessions.
+
 ## [0.1.0] - 2026-11-09
 
 ### Added
