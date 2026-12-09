@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import './EventDetailModal.css';
 
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
 const EventDetailModal = ({ eventId, eventType, onClose }) => {
   const [eventData, setEventData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -92,9 +94,13 @@ const EventDetailModal = ({ eventId, eventType, onClose }) => {
 
             <div className="info-item full-width">
               <label>Length:</label>
-              <span>{contentAnalysis.length || 0} characters</span>
-              {contentAnalysis.word_count && <span> ({contentAnalysis.word_count} words)</span>}
-              {contentAnalysis.line_count && <span>, {contentAnalysis.line_count} lines</span>}
+              <span>
+                {[
+                  plural(contentAnalysis.length || 0, 'character'),
+                  contentAnalysis.word_count > 0 && plural(contentAnalysis.word_count, 'word'),
+                  contentAnalysis.line_count > 0 && plural(contentAnalysis.line_count, 'line'),
+                ].filter(Boolean).join(', ')}
+              </span>
             </div>
 
             <div className="info-item">

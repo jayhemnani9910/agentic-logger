@@ -44,7 +44,7 @@ const EnhancedClipboardCard = ({ event, onDetailClick }) => {
               📏 {contentLength > 1000 ? `${(contentLength / 1024).toFixed(1)}KB` : `${contentLength}B`}
             </span>
           )}
-          {systemState.cpu_percent && (
+          {systemState.cpu_percent != null && (
             <span className="system-indicator" title={`CPU: ${systemState.cpu_percent.toFixed(1)}% | Memory: ${systemState.memory_percent?.toFixed(1)}%`}>
               💻 {systemState.cpu_percent.toFixed(0)}%
             </span>
