@@ -166,3 +166,36 @@ def test_filtered_credential_is_saved_as_text(app, orchestrator):
         event = ClipboardEvent.query.order_by(ClipboardEvent.id.desc()).first()
         assert event.raw_content == SENSITIVE_PLACEHOLDER
         assert event.content_type == 'text'
+
+
+def test_credentials_in_window_titles_and_urls_are_filtered(app, orchestrator, monkeypatch):
+    from datetime import datetime
+    from models_extended import ActivityEvent, ClipboardEvent
+
+    window = {'window_title': 'export API_KEY=abc123 - Terminal', 'application': 'Terminal',
+              'url': 'https://user:hunter2@example.com/', 'timestamp': datetime.utcnow()}
+    monkeypatch.setattr(orchestrator.activity_watcher, 'get_current', lambda: window)
+
+    orchestrator._on_activity_event(window)
+    orchestrator._process_text_event('hello')
+
+    with app.app_context():
+        activity = ActivityEvent.query.order_by(ActivityEvent.id.desc()).first()
+        clipboard = ClipboardEvent.query.order_by(ClipboardEvent.id.desc()).first()
+        assert activity.window_title == SENSITIVE_PLACEHOLDER
+        assert activity.url == SENSITIVE_PLACEHOLDER
+        assert clipboard.source_url == SENSITIVE_PLACEHOLDER
+        assert clipboard.event_metadata['activity']['window'] == SENSITIVE_PLACEHOLDER
+        assert clipboard.source_app == 'Terminal'
+
+
+def test_stored_images_are_private(tmp_path, monkeypatch):
+    from agents import ocr_agent
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path / 'images'))
+    source = tmp_path / 'copy.png'
+    source.write_bytes(b'png')
+
+    path = ocr_agent.OCRAgent._store_image(str(source), b'png')
+
+    assert os.stat(path).st_mode & 0o777 == 0o600

@@ -157,9 +157,11 @@ class OCRAgent:
     @staticmethod
     def _store_image(source_path: str, image_data: bytes) -> str:
         """Copy an image to permanent storage and return its path"""
-        os.makedirs(IMAGE_DIR, exist_ok=True)
+        os.makedirs(IMAGE_DIR, mode=0o700, exist_ok=True)
         image_path = os.path.join(IMAGE_DIR, f"{hashlib.sha256(image_data).hexdigest()}.png")
         shutil.copyfile(source_path, image_path)
+        # Copied screenshots can hold anything, keep them readable by this user only
+        os.chmod(image_path, 0o600)
         return image_path
 
     def _get_clipboard_image(self) -> Optional[bytes]:

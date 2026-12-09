@@ -18,6 +18,17 @@ from agents.llm_processor import LLMProcessor
 from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, OCRResult
 
 
+WINDOW_FIELDS = ('window_title', 'application', 'url')
+
+
+def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Copy of window info with credentials in its title, app name or URL replaced"""
+    if not window:
+        return window
+    return {**window, **{field: filter_sensitive_content(window[field])
+                         for field in WINDOW_FIELDS if window.get(field)}}
+
+
 class EventOrchestrator:
     """Orchestrate event processing pipeline"""
 
@@ -144,7 +155,7 @@ class EventOrchestrator:
     def _process_text_event(self, content: str):
         """Process text clipboard event"""
         content = filter_sensitive_content(content)
-        activity = self.activity_watcher.get_current()
+        activity = filter_window(self.activity_watcher.get_current())
         # The placeholder starts with '[', which would read as JSON
         content_type = 'text' if content == SENSITIVE_PLACEHOLDER else ClipboardEventExtractor.get_content_type(content)
         event = self._clipboard_event(content, content_type, activity)
@@ -157,7 +168,7 @@ class EventOrchestrator:
 
     def _process_image_event(self, image_data: bytes):
         """Process image clipboard event"""
-        activity = self.activity_watcher.get_current()
+        activity = filter_window(self.activity_watcher.get_current())
         ocr_result = self.ocr_agent.process_clipboard_image(image_data)
 
         if not ocr_result or not ocr_result.get('success'):
@@ -181,6 +192,7 @@ class EventOrchestrator:
 
     def _on_activity_event(self, activity_data: Dict[str, Any]):
         """Handle activity change event"""
+        activity_data = filter_window(activity_data) or activity_data
         print(f"\n🪟 Activity: {activity_data['application']}")
 
         with self.app.app_context():
