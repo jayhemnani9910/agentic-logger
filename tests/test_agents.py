@@ -392,3 +392,54 @@ def test_copies_left_unanalysed_are_queued_again(app, orchestrator):
     with app.app_context():
         ClipboardEvent.query.filter(ClipboardEvent.id.in_([left_over, placeholder, done])).delete(synchronize_session=False)
         db.session.commit()
+
+
+def test_reanalysis_keeps_what_a_copy_already_has(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        event = ClipboardEvent(raw_content='summarised earlier', processed_summary='old summary', tags='old',
+                               embedding=None)
+        db.session.add(event)
+        db.session.commit()
+        event_id = event.id
+
+    # Ollama down: only the embedding comes back
+    monkeypatch.setattr(orchestrator, '_analyse', lambda text: (None, None, [1.0, 0.0]))
+    assert event_id in _drain(orchestrator, orchestrator.queue_unfinished_analysis)
+    orchestrator.analyse_clipboard_event(event_id)
+
+    with app.app_context():
+        saved = db.session.get(ClipboardEvent, event_id)
+        assert (saved.processed_summary, saved.tags, saved.embedding) == ('old summary', 'old', [1.0, 0.0])
+        db.session.delete(saved)
+        db.session.commit()
+
+
+def test_analysis_of_a_deleted_copy_is_quiet(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        event = ClipboardEvent(raw_content='deleted soon')
+        db.session.add(event)
+        db.session.commit()
+        event_id = event.id
+
+    def analyse_and_delete(text):
+        with app.app_context():
+            db.session.delete(db.session.get(ClipboardEvent, event_id))
+            db.session.commit()
+        return 'summary', 'tag', [1.0]
+
+    monkeypatch.setattr(orchestrator, '_analyse', analyse_and_delete)
+    orchestrator.analyse_clipboard_event(event_id)
+
+
+def _drain(orchestrator, queue_work):
+    queue_work()
+    queued = []
+    while not orchestrator.analysis_queue.empty():
+        queued.append(orchestrator.analysis_queue.get())
+    return queued

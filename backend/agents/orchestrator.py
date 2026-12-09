@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Tuple
 
 import psutil
+from sqlalchemy import Text, cast, or_
 
 import images
 
@@ -212,23 +213,24 @@ class EventOrchestrator:
             self.analysis_queue.put(event.id)
 
     def analyse_clipboard_event(self, event_id: int):
-        """Add summary, tags and embedding to a saved clipboard event"""
+        """Fill in the summary, tags and embedding a saved clipboard event is missing"""
         with self.app.app_context():
             event = self.db.session.get(ClipboardEvent, event_id)
             if not event or not event.raw_content:
                 return
             text = event.raw_content
+            missing = {'processed_summary': not event.processed_summary, 'tags': not event.tags,
+                       'embedding': not event.embedding}
             # End the read transaction, so no connection sits idle in one while Ollama works
             self.db.session.commit()
+
             summary, tags, embedding = self._analyse(text)
-            # Deleted or scrubbed while Ollama was busy: do not write the old text's summary back
-            self.db.session.refresh(event)
-            if event.raw_content != text:
-                return
-            if summary or tags or embedding:
-                event.processed_summary = summary
-                event.tags = tags
-                event.embedding = embedding
+            found = {'processed_summary': summary, 'tags': tags, 'embedding': embedding}
+            updates = {field: value for field, value in found.items() if value and missing[field]}
+            if updates:
+                # Only while the text is unchanged: a scrub or delete during analysis wins
+                ClipboardEvent.query.filter(ClipboardEvent.id == event_id, ClipboardEvent.raw_content == text) \
+                    .update(updates, synchronize_session=False)
                 self.db.session.commit()
             print(f"   Analysed event {event_id}, summary: {bool(summary)}")
 
@@ -236,7 +238,8 @@ class EventOrchestrator:
         """Queue the newest copies saved without an embedding, e.g. when capture stopped before analysing them"""
         with self.app.app_context():
             ids = [event_id for (event_id,) in self.db.session.query(ClipboardEvent.id).filter(
-                ClipboardEvent.embedding.is_(None),
+                # Older versions stored a missing embedding as JSON null rather than NULL
+                or_(ClipboardEvent.embedding.is_(None), cast(ClipboardEvent.embedding, Text) == 'null'),
                 ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
             ).order_by(ClipboardEvent.id.desc()).limit(limit)]
         for event_id in ids:
