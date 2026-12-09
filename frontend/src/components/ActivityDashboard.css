@@ -899,3 +899,19 @@
   }
 }
 
+.load-more-button {
+  display: block;
+  margin: 20px auto 0;
+  padding: 10px 24px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  color: #3498db;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.load-more-button:hover {
+  background: #f8f9fa;
+  border-color: #3498db;
+}

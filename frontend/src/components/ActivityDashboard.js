@@ -28,6 +28,16 @@ const ActivityDashboard = () => {
     setSelectedEvent({ eventType, eventId });
   };
 
+  // A full list may have more events behind it; fetch the next 50 with the rest
+  const renderLoadMore = (events) => events.length >= filters.limit && (
+    <button
+      className="load-more-button"
+      onClick={() => setFilters((current) => ({ ...current, limit: current.limit + 50 }))}
+    >
+      ⬇️ Load more
+    </button>
+  );
+
   // Close modal
   const handleCloseModal = () => {
     setSelectedEvent(null);
@@ -293,6 +303,7 @@ const ActivityDashboard = () => {
                   ))}
                 </div>
               )}
+              {renderLoadMore(clipboardEvents)}
             </div>
           )}
 
@@ -324,6 +335,7 @@ const ActivityDashboard = () => {
                   ))}
                 </div>
               )}
+              {renderLoadMore(activityEvents)}
             </div>
           )}
 
@@ -362,6 +374,7 @@ const ActivityDashboard = () => {
                   ))}
                 </div>
               )}
+              {renderLoadMore(commandEvents)}
             </div>
           )}
 
