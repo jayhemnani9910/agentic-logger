@@ -13,12 +13,19 @@ from agents.ocr_agent import SENSITIVE_PLACEHOLDER, filter_sensitive_content
     'API_KEY: abc123',
     'Authorization: Bearer abcdefghijklmnop',
     '-----BEGIN RSA PRIVATE KEY-----',
+    'POSTGRES_PASSWORD=supersecret',
+    'export GITHUB_TOKEN=abc123',
+    'AWS_SECRET_ACCESS_KEY=abc123',
+    'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz',
+    'postgresql://user:hunter2@db.example.com/app',
+    'curl -u admin:hunter2 https://example.com',
 ])
 def test_credentials_are_filtered(text):
     assert filter_sensitive_content(text) == SENSITIVE_PLACEHOLDER
 
 
-@pytest.mark.parametrize('text', ['pwd', 'my keyboard key is stuck', 'a secret recipe'])
+@pytest.mark.parametrize('text', ['pwd', 'my keyboard key is stuck', 'a secret recipe', 'max_tokens=4096',
+                                  'https://example.com/path', 'git@github.com:user/repo.git'])
 def test_ordinary_text_is_kept(text):
     assert filter_sensitive_content(text) == text
 
