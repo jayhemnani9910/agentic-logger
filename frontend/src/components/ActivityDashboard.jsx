@@ -25,7 +25,8 @@ const ActivityDashboard = () => {
   const [searchedFor, setSearchedFor] = useState(null);
   const [stats, setStats] = useState(null);
   const [searching, setSearching] = useState(false);
-  const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [searchError, setSearchError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEvent, setSelectedEvent] = useState(null); // {eventId, eventType}
   const [hours, setHours] = useState(24);
@@ -43,13 +44,14 @@ const ActivityDashboard = () => {
   const changeTab = (tab) => {
     setActiveTab(tab);
     setLimit(PAGE);
+    setLoadError(null);
   };
 
   // Load what the current tab shows. A slower answer to an older question is ignored.
   const load = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
     const eventType = LIST_TABS[activeTab];
     if (!eventType && activeTab !== 'stats') return;
-    const thisLoad = ++latestLoad.current;
     try {
       if (eventType) {
         const params = { limit, hours };
@@ -64,9 +66,9 @@ const ActivityDashboard = () => {
         if (thisLoad !== latestLoad.current) return;
         setStats(data);
       }
-      setError(null);
+      setLoadError(null);
     } catch (err) {
-      if (thisLoad === latestLoad.current) setError(errorMessage(err));
+      if (thisLoad === latestLoad.current) setLoadError(errorMessage(err));
     }
   }, [activeTab, limit, hours, filter, contentType, failedOnly]);
 
@@ -93,7 +95,7 @@ const ActivityDashboard = () => {
 
   // Drop a deleted event from every list it may be in
   const handleEventDeleted = (eventType, eventId) => {
-    setLists((current) => current[eventType] ? {
+    setLists((current) => current[eventType]?.items.some((event) => event.id === eventId) ? {
       ...current,
       [eventType]: {
         items: current[eventType].items.filter((event) => event.id !== eventId),
@@ -110,6 +112,7 @@ const ActivityDashboard = () => {
     if (!query) return;
     const thisSearch = ++latestSearch.current; // As in load: a slower answer to older words is ignored
     setSearching(true);
+    setSearchError(null);
     setActiveTab('search');
     setSearchResults([]);
     setSemanticResults([]);
@@ -124,9 +127,8 @@ const ActivityDashboard = () => {
         if (thisSearch !== latestSearch.current) return;
         setSearchResults(data.data);
       }
-      setError(null);
     } catch (err) {
-      if (thisSearch === latestSearch.current) setError(`Search failed: ${errorMessage(err)}`);
+      if (thisSearch === latestSearch.current) setSearchError(`Search failed: ${errorMessage(err)}`);
     } finally {
       if (thisSearch === latestSearch.current) setSearching(false);
     }
@@ -135,6 +137,7 @@ const ActivityDashboard = () => {
   const eventType = LIST_TABS[activeTab];
   const list = lists[eventType];
   const filtered = Boolean(filter || (eventType === 'clipboard' && contentType) || (eventType === 'command' && failedOnly));
+  const [error, setError] = activeTab === 'search' ? [searchError, setSearchError] : [loadError, setLoadError];
   const loading = !error && ((activeTab === 'search' && searching) || (eventType && !list) || (activeTab === 'stats' && !stats));
 
   const renderFilters = () => (

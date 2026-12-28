@@ -123,7 +123,7 @@ def search_history(query: str, days: int = 7, limit: int = 10, by_meaning: bool 
 def history_around(time: str, minutes: int = 10, limit: int = 20) -> dict[str, Any]:
     """What happened just before and after a moment, oldest first. time is ISO 8601, such as the time of an event
     from search_history. For the latest events use the current time. minutes is 60 at most."""
-    minutes, limit = between(minutes, 1, 60), between(limit, 2, MAX_ITEMS)
+    minutes, limit = between(minutes, 1, 60), between(limit, 1, MAX_ITEMS)
     try:
         at = datetime.fromisoformat(time)
     except ValueError:
@@ -131,9 +131,13 @@ def history_around(time: str, minutes: int = 10, limit: int = 20) -> dict[str, A
     at = at.replace(tzinfo=at.tzinfo or timezone.utc)
     if (datetime.now(timezone.utc) - at).days >= MAX_DAYS:
         raise RuntimeError(f'Only the last {MAX_DAYS} days can be read')
-    found = call_api('/api/timeline', at=at.isoformat(), minutes=minutes, limit=limit // 2,
+    found = call_api('/api/timeline', at=at.isoformat(), minutes=minutes, limit=limit,
                      types=','.join(KINDS[kind] for kind in shared_kinds()))
-    reply = as_reply(found['data'], limit)
+    # Half from before and half from after; a side with fewer leaves its places to the other
+    before = [item for item in found['data'] if datetime.fromisoformat(item['timestamp']) < at]
+    after = found['data'][len(before):]
+    before = before[max(0, len(before) - max(limit // 2, limit - len(after))):]
+    reply = as_reply(before + after[:limit - len(before)], limit)
     log_call('history_around', {'around': at.isoformat(), 'minutes': minutes}, len(reply['events']))
     return reply
 
@@ -150,6 +154,8 @@ def main():
             try:
                 return tool(*args, **kwargs)
             except RuntimeError as e:
+                asked = {name: clean(str(value)) for name, value in kwargs.items()}
+                log_call(tool.__name__, {'asked': asked, 'error': str(e)}, 0)
                 raise ToolError(str(e)) from None
         return run
 

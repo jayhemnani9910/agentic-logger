@@ -45,7 +45,7 @@ const EnhancedClipboardCard = ({ event, onDetailClick }) => {
               📏 {contentLength > 1000 ? `${(contentLength / 1024).toFixed(1)}KB` : `${contentLength}B`}
             </span>
           )}
-          <CopyButton eventType="clipboard" eventId={event.id} />
+          {event.raw_content && <CopyButton eventType="clipboard" eventId={event.id} />}
         </div>
       </div>
 
