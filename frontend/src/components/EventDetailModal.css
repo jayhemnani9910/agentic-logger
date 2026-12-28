@@ -185,51 +185,6 @@
   font-weight: 600;
 }
 
-.system-metrics {
-  background: #f5f5f5;
-  padding: 20px;
-  border-radius: 8px;
-  margin-bottom: 20px;
-}
-
-.system-metrics h4 {
-  margin: 0 0 16px 0;
-  font-size: 14px;
-  color: #333;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 12px;
-}
-
-.metric {
-  background: white;
-  padding: 12px;
-  border-radius: 6px;
-  text-align: center;
-  border: 1px solid #e0e0e0;
-}
-
-.metric-label {
-  display: block;
-  font-size: 12px;
-  color: #666;
-  text-transform: uppercase;
-  margin-bottom: 6px;
-  letter-spacing: 0.5px;
-}
-
-.metric-value {
-  display: block;
-  font-size: 18px;
-  font-weight: 600;
-  color: #333;
-}
-
 .status-badge {
   display: inline-block;
   padding: 6px 12px;

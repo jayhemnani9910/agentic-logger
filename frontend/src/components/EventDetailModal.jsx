@@ -22,24 +22,6 @@ const Item = ({ label, wide, children }) => (
   </div>
 );
 
-const SystemState = ({ state = {} }) => {
-  const percent = (value) => (value != null ? `${value.toFixed(1)}%` : 'N/A');
-  return (
-    <div className="system-metrics">
-      <h4>System State at Capture</h4>
-      <div className="metrics-grid">
-        {[['CPU', percent(state.cpu_percent)], ['Memory', percent(state.memory_percent)],
-          ['Disk', percent(state.disk_percent)], ['Processes', state.process_count ?? 'N/A']].map(([label, value]) => (
-          <div className="metric" key={label}>
-            <span className="metric-label">{label}</span>
-            <span className="metric-value">{value}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
-
 // Fetched like the rest of the API, because the image itself refuses to load from other origins
 const CopiedImage = ({ eventId }) => {
   const [url, setUrl] = useState(null);
@@ -253,12 +235,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted, onOpen }) =>
 
             <div className="modal-body">
               <div className="tab-content">
-                {activeTab === 'overview' && (
-                  <>
-                    <Overview data={data} />
-                    <SystemState state={data.system_state} />
-                  </>
-                )}
+                {activeTab === 'overview' && <Overview data={data} />}
                 {activeTab === 'nearby' && (
                   <Nearby timestamp={data.timestamp} eventType={eventType} eventId={eventId} onOpen={onOpen} />
                 )}

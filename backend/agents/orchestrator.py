@@ -4,14 +4,12 @@ Orchestrator Agent - The one event pipeline: capture, analyse, save
 import hashlib
 import json
 import os
-import platform
 import queue
 import threading
 import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Tuple
 
-import psutil
 from sqlalchemy import Text, cast, exists, func, or_
 from sqlalchemy.orm import aliased
 
@@ -88,29 +86,6 @@ class EventOrchestrator:
             self.on_event_callback(event_type, event.to_dict())
 
     @staticmethod
-    def _system_info() -> Dict[str, Any]:
-        return {
-            'hostname': os.getenv('HOSTNAME', 'unknown'),
-            'user': os.getenv('USER', 'unknown'),
-            'os': platform.system(),
-            'os_version': platform.release(),
-            'machine': platform.machine(),
-            'python_version': platform.python_version(),
-        }
-
-    @staticmethod
-    def _system_state() -> Dict[str, Any]:
-        try:
-            return {
-                'cpu_percent': psutil.cpu_percent(interval=0.1),
-                'memory_percent': psutil.virtual_memory().percent,
-                'disk_percent': psutil.disk_usage('/').percent,
-                'process_count': len(psutil.pids()),
-            }
-        except Exception as e:
-            return {'error': str(e)}
-
-    @staticmethod
     def _is_valid_json(content: str) -> bool:
         try:
             json.loads(content)
@@ -157,8 +132,6 @@ class EventOrchestrator:
             image_path=image_path,
             event_metadata={
                 'content': self._content_metadata(content),
-                'system': self._system_state(),
-                'system_info': self._system_info(),
                 'activity': {
                     'app': activity.get('application') if activity else None,
                     'window': activity.get('window_title') if activity else None,
@@ -359,8 +332,6 @@ class EventOrchestrator:
                 url=activity_data.get('url'),
                 event_metadata=json.dumps({
                     'timestamp': activity_data['timestamp'].isoformat(),
-                    'system': self._system_state(),
-                    'system_info': self._system_info(),
                 })
             )
             self.db.session.add(event)
@@ -385,8 +356,6 @@ class EventOrchestrator:
                 event_metadata=json.dumps({
                     'shell': command_data.get('shell'),
                     'timestamp': command_data['timestamp'].isoformat(),
-                    'system': self._system_state(),
-                    'system_info': self._system_info(),
                     'duration': command_data.get('duration'),
                 })
             )
