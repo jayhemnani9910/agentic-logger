@@ -302,9 +302,6 @@
     gap: 12px;
   }
 
-  .metrics-grid {
-    grid-template-columns: 1fr;
-  }
 
   .modal-tabs {
     overflow-x: auto;

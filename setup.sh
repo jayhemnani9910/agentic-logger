@@ -53,7 +53,7 @@ if [ "$HEALTH" != healthy ]; then
     docker compose logs --tail 20 backend
     exit 1
 fi
-echo "✅ Services started. The dashboard takes up to a minute more the first time."
+echo "✅ Services started"
 
 echo ""
 echo "════════════════════════════════════════"
