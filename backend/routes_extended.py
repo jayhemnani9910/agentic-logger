@@ -152,6 +152,12 @@ def register_extended_routes(app):
                 return jsonify({'success': False, 'error': 'Event not found'}), 404
 
             image_path = getattr(event, 'image_path', None)
+            text_column = {'activity': ActivityEvent.window_title, 'commands': CommandEvent.command}.get(kind)
+            if text_column is not None and event.embedding:
+                # It stands for all events with this text, so search still finds the others
+                twin = model.query.filter(text_column == getattr(event, text_column.key), model.id != event_id).first()
+                if twin and not twin.embedding:
+                    twin.embedding = event.embedding
             db.session.delete(event)
             # Always queued: capture removes the file only once no event uses it
             if image_path:

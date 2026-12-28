@@ -713,3 +713,42 @@ def test_capture_status_shows_a_pause_and_a_dead_capture(app, client, tmp_path, 
     with app.app_context():
         db.session.delete(db.session.get(CaptureStatus, 1))
         db.session.commit()
+
+
+def test_search_by_meaning_within_hours_when_older_events_match_better(app, client, monkeypatch):
+    import search
+    from datetime import datetime, timedelta
+    from extensions import db
+    from models_extended import ClipboardEvent, CommandEvent
+
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [1.0] + [0.0] * 383)
+    exact, close = [1.0] + [0.0] * 383, [1.0, 0.5] + [0.0] * 382
+    now = datetime.utcnow()
+    with app.app_context():
+        saved = [ClipboardEvent(raw_content='meanold', embedding=exact, timestamp=now - timedelta(days=9)) for _ in range(30)]
+        saved += [CommandEvent(command=f'meanold {i}', embedding=exact, timestamp=now - timedelta(days=9)) for i in range(30)]
+        saved += [ClipboardEvent(raw_content='meannew', embedding=close, timestamp=now),
+                  CommandEvent(command='meanrun', working_directory='/recent', timestamp=now),
+                  # Saved later but run earlier: a shell that wrote its history when it closed
+                  CommandEvent(command='meanrun', working_directory='/before', embedding=close, timestamp=now - timedelta(days=9))]
+        db.session.add_all(saved)
+        db.session.commit()
+        ids = [(type(event), event.id) for event in saved]
+        holder, twin = saved[-1].id, saved[-2].id
+
+    def find(**more):
+        return client.post('/api/search/semantic', json={'query': 'x', 'limit': 2, **more}).get_json()['results']
+
+    recent = {(r['type'], r['event'].get('command') or r['event'].get('content')): r['event'] for r in find(hours=24)}
+    assert len(recent) == 2 and recent[('command', 'meanrun')]['folder'] == '/recent'
+    assert find(types=[]) == []
+
+    # The deleted run held the embedding for both
+    assert client.delete(f'/api/commands/{holder}').status_code == 200
+    assert twin in [r['event']['id'] for r in find(hours=24, types=['commands'])]
+
+    with app.app_context():
+        for model, event_id in ids:
+            if event_id != holder or model is not CommandEvent:
+                db.session.delete(db.session.get(model, event_id))
+        db.session.commit()

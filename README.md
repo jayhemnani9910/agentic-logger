@@ -116,7 +116,7 @@ An agent such as Claude Code can look up past commands by itself over MCP, read-
 
 ## Backup
 
-`./backup.sh` saves the whole history, images included, to one file, and `./backup.sh restore <file>` puts it back. The file is not encrypted.
+`./backup.sh` saves the whole history, images included, to one file, and `./backup.sh restore <file>` puts it back. The file is not encrypted. Restoring needs a database with pgvector, as the one here; `postgres:15-alpine` alone refuses it.
 
 ## Configuration
 
