@@ -35,7 +35,10 @@ def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 PAUSE_FILE = os.path.expanduser('~/.local/share/agentic_logger/paused')
 
 # Events older than this many days are deleted; 0 keeps everything
-RETENTION_DAYS = int(os.getenv('RETENTION_DAYS') or 0)
+try:
+    RETENTION_DAYS = int(os.getenv('RETENTION_DAYS') or 0)
+except ValueError:
+    raise SystemExit("❌ RETENTION_DAYS in .env must be a whole number of days, 0 keeps everything") from None
 
 # Nothing is saved from windows with one of these words in their title or app name
 EXCLUDE_WINDOWS = [word.strip().lower() for word in os.getenv(

@@ -6,6 +6,7 @@ import tarfile
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
+IMAGE = 'a1' * 32 + '.png'
 
 
 @pytest.fixture
@@ -14,15 +15,17 @@ def backup(tmp_path):
     for script in ('backup.sh', 'sudo-user.sh'):
         shutil.copy(os.path.join(ROOT, script), tmp_path)
     (tmp_path / 'pics').mkdir()
-    (tmp_path / 'pics' / 'one.png').write_bytes(b'png')
+    (tmp_path / 'pics' / IMAGE).write_bytes(b'png')
+    (tmp_path / 'pics' / 'holiday.png').write_bytes(b'not from capture')
     (tmp_path / 'bin').mkdir()
 
-    def run(tar_code):
+    def run(tar_code, *args):
         for path, body in (('image-folder.sh', f'echo "{tmp_path}/pics"'), ('bin/docker', 'echo dump'),
                            ('bin/tar', f'{shutil.which("tar")} "$@"; exit {tar_code}')):
             (tmp_path / path).write_text(f'#!/bin/bash\n{body}\n')
             (tmp_path / path).chmod(0o755)
-        return subprocess.run(['bash', 'backup.sh', 'saved.tar.gz'], cwd=tmp_path, capture_output=True, text=True,
+        return subprocess.run(['bash', 'backup.sh', *(args or ['saved.tar.gz'])], cwd=tmp_path, input='yes\n',
+                              capture_output=True, text=True,
                               env={**os.environ, 'TMPDIR': str(tmp_path), 'PATH': f"{tmp_path}/bin:{os.environ['PATH']}"})
     return run
 
@@ -31,9 +34,23 @@ def test_backup_is_fine_when_an_image_arrives_meanwhile(backup, tmp_path):
     done = backup(1)  # What tar answers when the folder changed while it was read
     assert done.returncode == 0 and 'Saved to' in done.stdout
     with tarfile.open(tmp_path / 'saved.tar.gz') as saved:
-        assert {'history.dump', 'images/one.png'} <= set(saved.getnames())
+        assert set(saved.getnames()) == {'history.dump', f'images/{IMAGE}'}
 
 
 def test_failed_backup_leaves_no_file(backup, tmp_path):
     assert backup(2).returncode != 0
     assert not list(tmp_path.glob('saved.tar.gz*'))
+
+
+def test_restore_leaves_other_pictures_alone(backup, tmp_path):
+    # Backups made before this was fixed hold the other pictures too
+    (tmp_path / 'images').mkdir()
+    for name in (IMAGE, 'holiday.png'):
+        (tmp_path / 'images' / name).write_bytes(b'from the backup')
+    (tmp_path / 'history.dump').write_text('dump')
+    with tarfile.open(tmp_path / 'older.tar.gz', 'w:gz') as older:
+        older.add(tmp_path / 'history.dump', 'history.dump')
+        older.add(tmp_path / 'images', 'images')
+    assert backup(0, 'restore', 'older.tar.gz').returncode == 0
+    assert (tmp_path / 'pics' / IMAGE).read_bytes() == b'from the backup'
+    assert (tmp_path / 'pics' / 'holiday.png').read_bytes() == b'not from capture'

@@ -87,3 +87,10 @@ def test_api_takes_any_database_password(monkeypatch):
     monkeypatch.setenv('POSTGRES_HOST', 'postgres')
     monkeypatch.setenv('POSTGRES_PASSWORD', 'p@ss/w:rd')
     assert api_database_url() == 'postgresql://postgres:p%40ss%2Fw%3Ard@postgres:5432/agentic_logger'
+
+
+def test_a_wrong_retention_names_the_setting():
+    root = os.path.join(os.path.dirname(__file__), '..')
+    done = subprocess.run([sys.executable, '-c', 'import agents.orchestrator'], cwd=os.path.join(root, 'backend'),
+                          env={**os.environ, 'RETENTION_DAYS': '30 days'}, capture_output=True, text=True)
+    assert done.returncode == 1 and 'RETENTION_DAYS in .env' in done.stderr and 'Traceback' not in done.stderr
