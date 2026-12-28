@@ -59,14 +59,21 @@ class ActivityWatcher:
         return (title, focused.get('wm_class')) if title else None
 
     def _read_x11_window(self) -> Optional[tuple[str, Optional[str]]]:
-        """Return (title, no app name) of the focused window through xdotool"""
-        result = subprocess.run(
-            ['xdotool', 'getactivewindow', 'getwindowname'],
-            capture_output=True,
-            timeout=2,
-            text=True
-        )
-        return (result.stdout.strip(), None) if result.returncode == 0 else None
+        """Return (title, app name) of the focused window through xdotool"""
+        def read(*command: str) -> Optional[str]:
+            result = subprocess.run(command, capture_output=True, timeout=2, text=True)
+            return result.stdout.strip() if result.returncode == 0 else None
+
+        window_id = read('xdotool', 'getactivewindow')
+        title = window_id and read('xdotool', 'getwindowname', window_id)
+        if title is None or not window_id:
+            return None
+        try:
+            # WM_CLASS(STRING) = "keepassxc", "KeePassXC". Most xdotool versions cannot tell it
+            names = re.findall(r'"([^"]*)"', read('xprop', '-id', window_id, 'WM_CLASS') or '')
+        except FileNotFoundError:
+            names = []
+        return title, (names[-1] if names else None)
 
     @staticmethod
     def _is_gnome_wayland() -> bool:

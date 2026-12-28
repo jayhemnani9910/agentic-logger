@@ -8,7 +8,8 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
     __agl_dir="$HOME/.local/share/agentic_logger"
     __agl_pwd=$PWD
 
-    # Whether capture runs and is not paused; tells it that this shell, $1, has the hook
+    # Whether capture runs and is not paused; tells it that this shell, $1, has the hook, so it leaves the
+    # history alone. Also called when there is nothing to save: history may hold what must not be saved
     __agl_on() {
         local capture
         # The file holds the process id of the capture, which may have been killed without removing it
@@ -28,6 +29,7 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
 
     if [[ -n ${ZSH_VERSION-} ]]; then
         zmodload zsh/datetime
+        __agl_on zsh
         autoload -Uz add-zsh-hook
         __agl_preexec() {
             __agl_command=$1
@@ -44,6 +46,7 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         }
         # A command still running when the terminal closes; its exit code is not known
         __agl_exit() {
+            __agl_on zsh
             [[ -n ${__agl_command-} && $__agl_command != ' '* && $__agl_command != exit ]] && __agl_write zsh "${__agl_start:0:13}" '' "$__agl_command"
             __agl_command=
         }
@@ -53,12 +56,14 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         precmd_functions=(__agl_precmd ${precmd_functions:#__agl_precmd})
     elif [[ -n ${EPOCHREALTIME-} ]]; then
         # Bash 5 or newer. PS0 is expanded just before a command runs; this sets the start time and prints nothing
+        __agl_on bash
         __agl_start=0
         __agl_last=
         PS0='${__agl_pwd:$((__agl_start = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
         # $1 exit code, empty when the terminal closed while the command ran
         __agl_save() {
             local entry command
+            __agl_on bash
             entry=$(HISTTIMEFORMAT='' builtin history 1)
             [[ $entry =~ ^[[:space:]]*[0-9]+[*[:space:]][[:space:]](.*)$ ]] && command=${BASH_REMATCH[1]} || command=
             # The same number and text mean nothing was added: an empty line, or a command history leaves out

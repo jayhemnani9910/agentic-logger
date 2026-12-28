@@ -128,6 +128,10 @@ class ClipboardWatcher:
                 'timestamp': datetime.utcnow()
             }
 
+        # wl-paste gives whatever there is, also a JPEG or a file of some other program
+        if self.platform == 'wl-clipboard' and not any(t in TEXT_TARGETS or t.startswith('text/') for t in targets):
+            return None
+
         if self.platform in READ_TEXT:
             # Copies are not always valid UTF-8; keep the readable part rather than lose the copy
             result = subprocess.run(READ_TEXT[self.platform], capture_output=True, timeout=2,

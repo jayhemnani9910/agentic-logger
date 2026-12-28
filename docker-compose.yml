@@ -22,7 +22,8 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       - FLASK_ENV=production
-      - POSTGRES_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/agentic_logger
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       - TRUSTED_HOSTS=${TRUSTED_HOSTS:-localhost,127.0.0.1}
       - WORKERS=1

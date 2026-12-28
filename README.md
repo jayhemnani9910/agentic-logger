@@ -56,7 +56,7 @@ Everything else works without it. Copies saved while Ollama was off get their su
 |---|---|---|
 | Clipboard text | Checked once a second | `xclip`, or `wl-clipboard` on Wayland-only sessions |
 | Copied images | Text read with OCR, image kept on disk and shown in the dashboard | `tesseract-ocr` |
-| Active window on X11 | Checked every 5 seconds | `xdotool` |
+| Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
 | Shell commands | New lines in your bash or zsh history | Nothing extra |
 

@@ -370,7 +370,7 @@ class EventOrchestrator:
                 # When it ran, from the history file, not when capture read it
                 timestamp=command_data['timestamp'],
                 user_name=command_data.get('user'),
-                working_directory=command_data.get('cwd'),
+                working_directory=filter_sensitive_content(command_data.get('cwd') or '') or None,
                 exit_code=command_data.get('exit_code'),
                 event_metadata=json.dumps({
                     'shell': command_data.get('shell'),

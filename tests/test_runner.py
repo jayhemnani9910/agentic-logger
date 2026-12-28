@@ -72,3 +72,11 @@ def test_capture_goes_on_when_its_terminal_is_gone():
     out = local_agent_runner.Output(Gone())
     for _ in range(2):
         print('saved something', file=out, flush=True)
+
+
+def test_api_takes_any_database_password(monkeypatch):
+    from config import database_url as api_database_url
+    monkeypatch.delenv('POSTGRES_URL', raising=False)
+    monkeypatch.setenv('POSTGRES_HOST', 'postgres')
+    monkeypatch.setenv('POSTGRES_PASSWORD', 'p@ss/w:rd')
+    assert api_database_url() == 'postgresql://postgres:p%40ss%2Fw%3Ard@postgres:5432/agentic_logger'

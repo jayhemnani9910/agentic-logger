@@ -76,7 +76,7 @@ def scrub(apply: bool = False) -> dict:
             event.embedding = db.null()
             found['activity'].append(event.id)
     for event in CommandEvent.query.order_by(CommandEvent.id):
-        if _scrub_fields(event, ('command',)):
+        if _scrub_fields(event, ('command', 'working_directory')):
             event.embedding = db.null()
             # Tags the summary queue made from the command
             metadata = _metadata_dict(event.event_metadata)

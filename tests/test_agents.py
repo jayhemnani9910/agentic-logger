@@ -779,6 +779,13 @@ def test_shell_hook_works_with_noclobber(hooked, tmp_path, shell):
     assert [c['command'] for c in hooked.read_new_commands()][1:] == ['echo one', 'echo two']
 
 
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_history_does_not_give_away_a_command_typed_with_a_space(hooked, tmp_path, shell):
+    run_shell(tmp_path, shell, ' echo unseen\nexit\n')
+    assert 'echo unseen' in (tmp_path / f'.{shell}_history').read_text()
+    assert hooked.read_new_commands() == []
+
+
 def test_bash_hook_saves_repeated_commands_when_history_drops_them(hooked, tmp_path):
     run_shell(tmp_path, 'bash', 'HISTCONTROL=erasedups\nset -o noclobber\necho one\necho two\necho one\necho two\nexit\n')
     assert [c['command'] for c in hooked.read_new_commands()][2:] == ['echo one', 'echo two', 'echo one', 'echo two']
@@ -919,3 +926,46 @@ def test_summary_leaves_out_its_own_length(monkeypatch):
     processor = LLMProcessor()
     monkeypatch.setattr(processor, '_call_ollama', lambda prompt, **kwargs: 'Budget is set. (137 characters)')
     assert processor.summarize_content('text') == 'Budget is set.'
+
+
+def test_credentials_in_a_folder_name_are_filtered(app, orchestrator):
+    from datetime import datetime
+    from extensions import db
+    from models_extended import CommandEvent
+    from scrub import scrub
+
+    orchestrator._on_command_event({'command': 'ls folderword', 'timestamp': datetime.utcnow(), 'cwd': '/srv/password=hunter2'})
+    with app.app_context():
+        db.session.add(CommandEvent(command='pwd folderword', working_directory='/srv/password=hunter2'))
+        db.session.commit()
+        scrub(apply=True)
+        saved = CommandEvent.query.filter(CommandEvent.command.like('%folderword')).all()
+        assert [event.working_directory for event in saved] == [SENSITIVE_PLACEHOLDER] * 2
+        for event in saved:
+            db.session.delete(event)
+        db.session.commit()
+
+
+@pytest.mark.parametrize('has_xprop, app_name', [(True, 'KeePassXC'), (False, None)])
+def test_x11_window_has_its_app_name_when_xprop_is_there(monkeypatch, has_xprop, app_name):
+    import subprocess
+    from agents import activity_watcher
+
+    def run(command, **_):
+        if command[0] == 'xprop' and not has_xprop:
+            raise FileNotFoundError
+        out = {'getactivewindow': '42\n', 'getwindowname': 'Unlock\n',
+               '-id': 'WM_CLASS(STRING) = "keepassxc", "KeePassXC"\n'}[command[1]]
+        return subprocess.CompletedProcess(command, 0, out, '')
+
+    monkeypatch.setattr(activity_watcher.subprocess, 'run', run)
+    assert activity_watcher.ActivityWatcher()._read_x11_window() == ('Unlock', app_name)
+
+
+def test_wayland_copy_without_text_is_not_saved_as_text(monkeypatch):
+    from agents import clipboard_watcher
+
+    watcher = clipboard_watcher.ClipboardWatcher()
+    watcher.platform = 'wl-clipboard'
+    monkeypatch.setattr(clipboard_watcher.subprocess, 'run', lambda *a, **k: pytest.fail('read the copy'))
+    assert watcher._read_clipboard(['image/jpeg']) is None
