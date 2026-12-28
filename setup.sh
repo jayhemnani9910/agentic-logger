@@ -45,7 +45,10 @@ echo "✅ Images built successfully"
 echo "🚀 Starting services..."
 docker compose up -d --wait postgres
 # The database keeps the password it was made with; give it the one in .env
-docker compose exec -T postgres sh -c 'psql -qU postgres -v password="$POSTGRES_PASSWORD"' <<< "ALTER USER postgres PASSWORD :'password';"
+docker compose exec -T postgres psql -qU postgres -v ON_ERROR_STOP=1 <<'SQL'
+\getenv password POSTGRES_PASSWORD
+ALTER USER postgres PASSWORD :'password';
+SQL
 docker compose up -d
 
 # Wait until the API answers through its own health check

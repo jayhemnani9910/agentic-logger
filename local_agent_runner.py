@@ -43,7 +43,7 @@ def database_url() -> str:
     """Where capture writes: POSTGRES_URL, else the Docker database with POSTGRES_PASSWORD"""
     url = os.getenv('POSTGRES_URL')
     if not url:
-        password = os.getenv('POSTGRES_PASSWORD', 'postgres')
+        password = os.getenv('POSTGRES_PASSWORD') or 'postgres'
         return f'postgresql://postgres:{quote(password, safe="")}@localhost:5432/agentic_logger'
     # Older setup.sh wrote the container's host name, which only resolves inside Docker
     return url.replace('@postgres:', '@localhost:')

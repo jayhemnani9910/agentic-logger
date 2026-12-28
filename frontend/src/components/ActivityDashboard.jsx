@@ -36,6 +36,7 @@ const ActivityDashboard = () => {
   const [failedOnly, setFailedOnly] = useState(false);
   const [capture, setCapture] = useState(null); // {state, last_seen}
   const latestLoad = useRef(0);
+  const latestSearch = useRef(0);
 
   const openEvent = (eventType, eventId) => setSelectedEvent({ eventType, eventId });
 
@@ -107,6 +108,7 @@ const ActivityDashboard = () => {
   const search = async (byMeaning) => {
     const query = searchQuery.trim();
     if (!query) return;
+    const thisSearch = ++latestSearch.current; // As in load: a slower answer to older words is ignored
     setSearching(true);
     setActiveTab('search');
     setSearchResults([]);
@@ -115,23 +117,25 @@ const ActivityDashboard = () => {
     try {
       if (byMeaning) {
         const { data } = await axios.post(`${apiUrl}/api/search/semantic`, { query, limit: 20, min_similarity: 0.25 });
+        if (thisSearch !== latestSearch.current) return;
         setSemanticResults(data.results);
       } else {
         const { data } = await axios.post(`${apiUrl}/api/search`, { query, limit: 50 });
+        if (thisSearch !== latestSearch.current) return;
         setSearchResults(data.data);
       }
       setError(null);
     } catch (err) {
-      setError(`Search failed: ${errorMessage(err)}`);
+      if (thisSearch === latestSearch.current) setError(`Search failed: ${errorMessage(err)}`);
     } finally {
-      setSearching(false);
+      if (thisSearch === latestSearch.current) setSearching(false);
     }
   };
 
   const eventType = LIST_TABS[activeTab];
   const list = lists[eventType];
   const filtered = Boolean(filter || (eventType === 'clipboard' && contentType) || (eventType === 'command' && failedOnly));
-  const loading = !error && (searching || (eventType && !list) || (activeTab === 'stats' && !stats));
+  const loading = !error && ((activeTab === 'search' && searching) || (eventType && !list) || (activeTab === 'stats' && !stats));
 
   const renderFilters = () => (
     <div className="list-filters">

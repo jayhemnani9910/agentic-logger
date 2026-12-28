@@ -74,6 +74,13 @@ def test_capture_goes_on_when_its_terminal_is_gone():
         print('saved something', file=out, flush=True)
 
 
+def test_an_empty_password_means_the_default_as_in_compose(monkeypatch):
+    from config import database_url as api_database_url
+    monkeypatch.delenv('POSTGRES_URL', raising=False)
+    monkeypatch.setenv('POSTGRES_PASSWORD', '')
+    assert '//postgres:postgres@' in database_url() and '//postgres:postgres@' in api_database_url()
+
+
 def test_api_takes_any_database_password(monkeypatch):
     from config import database_url as api_database_url
     monkeypatch.delenv('POSTGRES_URL', raising=False)

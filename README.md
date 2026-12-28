@@ -126,7 +126,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional.
 |---|---|---|
 | `OLLAMA_MODEL` | `qwen3.5:4b` | Model for summaries and tags |
 | `OLLAMA_URL` | `http://localhost:11434` | Where Ollama runs |
-| `POSTGRES_PASSWORD` | `postgres` | Database password |
+| `POSTGRES_PASSWORD` | `postgres` | Database password. In single quotes if it has a `$` or `#`. Run `./setup.sh` after changing it |
 | `POSTGRES_URL` | Local Docker database | Database that capture writes to |
 | `CORS_ORIGINS` | `http://localhost:3000` and `http://127.0.0.1:3000` | Pages allowed to call the API |
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |

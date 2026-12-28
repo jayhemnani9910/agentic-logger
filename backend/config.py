@@ -9,7 +9,7 @@ load_dotenv()
 
 def database_url() -> str:
     """POSTGRES_URL, else the project's own database with POSTGRES_PASSWORD, which may hold characters like @"""
-    password = quote(os.getenv('POSTGRES_PASSWORD', 'postgres'), safe='')
+    password = quote(os.getenv('POSTGRES_PASSWORD') or 'postgres', safe='')
     host = os.getenv('POSTGRES_HOST', 'localhost')
     return os.getenv('POSTGRES_URL') or f'postgresql://postgres:{password}@{host}:5432/agentic_logger'
 
