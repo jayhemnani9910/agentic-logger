@@ -43,17 +43,6 @@ def create_app(config_name='production'):
     from routes_extended import register_extended_routes
     register_extended_routes(app)
     
-    # Register LLM processing routes
-    try:
-        from llm_processor import register_processing_routes, start_background_processor
-        register_processing_routes(app, db)
-        # Start background processor in development
-        if config_name != 'production' and not app.config.get('TESTING'):
-            start_background_processor(app, db, interval=60)
-        app.logger.info('LLM processing initialized')
-    except Exception as e:
-        app.logger.warning(f'LLM processing not initialized: {e}')
-    
     # Error handlers
     @app.errorhandler(404)
     def not_found(e):
