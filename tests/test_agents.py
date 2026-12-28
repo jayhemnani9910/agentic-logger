@@ -859,8 +859,27 @@ def test_missing_summaries_are_queued_once_ollama_is_there(app, orchestrator, mo
     assert orchestrator.queue_missing_summaries() >= 1
     queued = [orchestrator.analysis_queue.get() for _ in range(orchestrator.analysis_queue.qsize())]
     assert event_id in queued and old_id not in queued
-    # A summary that fails again is not retried forever
+    # Not queued again while they are being analysed
     assert orchestrator.queue_missing_summaries() == 0
+    for _ in queued:
+        orchestrator.analysis_queue.task_done()
+
+    def ollama(available):
+        monkeypatch.setattr(type(orchestrator.llm_processor), 'available', available)
+        orchestrator.analyse_clipboard_event(event_id)
+        monkeypatch.setattr(type(orchestrator.llm_processor), 'available', True)
+        orchestrator.queue_missing_summaries()
+        found = [orchestrator.analysis_queue.get() for _ in range(orchestrator.analysis_queue.qsize())]
+        for _ in found:
+            orchestrator.analysis_queue.task_done()
+        return event_id in found
+
+    monkeypatch.setattr(orchestrator.llm_processor, '_call_ollama', lambda *a, **k: None)
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embedding', lambda text: None)
+    # Ollama gone halfway through the queue: tried again once it is back
+    assert ollama(available=False)
+    # A summary that fails with Ollama there is not retried forever
+    assert not ollama(available=True)
 
     with app.app_context():
         for saved in (event_id, old_id):
@@ -1053,3 +1072,23 @@ def test_cleanup_leaves_an_image_alone_while_its_event_is_saved(app, orchestrato
         from models_extended import ClipboardEvent
         db.session.delete(ClipboardEvent.query.filter_by(raw_content='againword').one())
         db.session.commit()
+
+
+@pytest.mark.parametrize('answer, tags', [
+    ('["flight", "schedule"]', ['flight', 'schedule']),
+    (r'[\"flight\", \"schedule\"]', ['flight', 'schedule']),  # As qwen3.5 answers now and then
+    ('```json\n["flight",\n "schedule"]\n```', ['flight', 'schedule']),
+    ('Tags: [flight, schedule]', ['flight', 'schedule']),
+    ('flight, schedule', ['flight', 'schedule']),
+    ('["C#", "Terminänderung", "会议"]', ['C#', 'Terminänderung', '会议']),
+    ('[{"tag": "flight"}, 3, null, "schedule"]', ['schedule']),  # The dashboard can only show text
+    ('[]', []),
+    ('I cannot find any tags because this text has no content to speak of.', []),
+])
+def test_tags_are_clean_however_the_model_writes_them(monkeypatch, answer, tags):
+    from agents.llm_processor import LLMProcessor
+
+    processor = LLMProcessor()
+    monkeypatch.setattr(LLMProcessor, 'available', True)
+    monkeypatch.setattr(processor, '_call_ollama', lambda *a, **k: answer)
+    assert processor.extract_tags('text') == tags

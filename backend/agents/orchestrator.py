@@ -80,7 +80,7 @@ class EventOrchestrator:
         self.analysis_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         # Copies whose summary was tried again in this run, so one that always fails is not retried forever
-        self.summaries_retried: set[int] = set()
+        self.summaries_failed: set[int] = set()
         # Image files whose event could not be saved, removed later unless a retry worked
         self.unsaved_images: set[Optional[str]] = set()
         self._image_lock = threading.Lock()
@@ -227,6 +227,8 @@ class EventOrchestrator:
                        'embedding': not event.embedding}
             # End the read transaction, so no connection sits idle in one while Ollama works
             self.db.session.commit()
+            if not any(missing.values()):
+                return
 
             summary, tags, embedding = self._analyse(text)
             found = {'processed_summary': summary, 'tags': tags, 'embedding': embedding}
@@ -236,6 +238,10 @@ class EventOrchestrator:
                 ClipboardEvent.query.filter(ClipboardEvent.id == event_id, ClipboardEvent.raw_content == text) \
                     .update(updates, synchronize_session=False)
                 self.db.session.commit()
+            if summary:
+                self.summaries_failed.discard(event_id)
+            elif missing['processed_summary'] and self.llm_processor.available:
+                self.summaries_failed.add(event_id)
             print(f"   Analysed event {event_id}, summary: {bool(summary)}")
 
     def queue_unfinished_analysis(self, limit: int = 100) -> int:
@@ -252,16 +258,16 @@ class EventOrchestrator:
 
     def queue_missing_summaries(self, limit: int = 20) -> int:
         """Queue copies of the last month without a summary, saved while Ollama was off or the model was missing"""
-        if not self.analysis_queue.empty() or not self.llm_processor.available:
+        # unfinished_tasks counts the copy being analysed right now too
+        if self.analysis_queue.unfinished_tasks or not self.llm_processor.available:
             return 0
         with self.app.app_context():
             ids = [event_id for (event_id,) in self.db.session.query(ClipboardEvent.id).filter(
                 or_(ClipboardEvent.processed_summary.is_(None), ClipboardEvent.processed_summary == ''),
                 ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
-                ClipboardEvent.id.notin_(self.summaries_retried),
+                ClipboardEvent.id.notin_(self.summaries_failed),
                 ClipboardEvent.timestamp >= datetime.utcnow() - timedelta(days=30),
             ).order_by(ClipboardEvent.id.desc()).limit(limit)]
-        self.summaries_retried.update(ids)
         for event_id in ids:
             self.analysis_queue.put(event_id)
         return len(ids)
@@ -351,11 +357,18 @@ class EventOrchestrator:
                 print(f"   Cleanup failed: {e}")
 
     def _analysis_loop(self):
+        # Here and not in start: with a long history this takes seconds, and capture must not wait for it
+        try:
+            if unfinished := self.queue_unfinished_analysis():
+                print(f"   Analysing {unfinished} copies saved without it")
+        except Exception as e:
+            print(f"   Could not look for unfinished copies: {e}")
         while (event_id := self.analysis_queue.get()) is not None:
             try:
                 self.analyse_clipboard_event(event_id)
             except Exception as e:
                 print(f"   Analysis of event {event_id} failed: {e}")
+            self.analysis_queue.task_done()
 
     def _on_activity_event(self, activity_data: Dict[str, Any]):
         """Handle activity change event"""
@@ -413,8 +426,6 @@ class EventOrchestrator:
 
         self.analysis_thread = threading.Thread(target=self._analysis_loop, daemon=True)
         self.analysis_thread.start()
-        if unfinished := self.queue_unfinished_analysis():
-            print(f"   Analysing {unfinished} copies saved without it")
         self._stop_event.clear()
         self.report_status('paused' if self.paused() else 'running')
         threading.Thread(target=self._cleanup_loop, daemon=True).start()

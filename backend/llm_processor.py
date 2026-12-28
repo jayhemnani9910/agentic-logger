@@ -13,6 +13,8 @@ try:
 except ImportError:
     from .models_extended import ClipboardEvent, CommandEvent
 
+from agents.ocr_agent import SENSITIVE_PLACEHOLDER
+
 logger = logging.getLogger(__name__)
 
 OLLAMA_URL = os.getenv('OLLAMA_URL', 'http://localhost:11434')
@@ -34,7 +36,7 @@ def _unprocessed_clipboard_query():
     """Clipboard events that have content but no summary yet, oldest first"""
     return ClipboardEvent.query.filter(
         ClipboardEvent.raw_content.isnot(None),
-        ClipboardEvent.raw_content != '',
+        ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
         (ClipboardEvent.processed_summary == None) |
         (ClipboardEvent.processed_summary == '')
     ).order_by(ClipboardEvent.id)
@@ -56,11 +58,17 @@ class OllamaProcessor:
         self.timeout = 30
     
     def is_available(self) -> bool:
-        """Check if Ollama service is available"""
+        """Check if Ollama is running and has the model"""
         try:
             response = requests.get(f'{self.ollama_url}/api/tags', timeout=5)
-            return response.status_code == 200
-        except (requests.RequestException, OSError):
+            if response.status_code != 200:
+                return False
+            models = [model.get('name') for model in response.json().get('models', [])]
+            if self.model in models or f'{self.model}:latest' in models:
+                return True
+            logger.warning(f'Ollama does not have the model {self.model}')
+            return False
+        except (requests.RequestException, OSError, ValueError):
             logger.warning('Ollama service not available')
             return False
     
@@ -282,7 +290,7 @@ class ProcessingQueue:
                 self.logger.error(f'Clipboard event {event_id} not found')
                 return False
             
-            if not event.raw_content:
+            if not event.raw_content or event.raw_content == SENSITIVE_PLACEHOLDER:
                 return False
             
             # Skip if already processed
@@ -301,31 +309,36 @@ class ProcessingQueue:
             elif content_analysis.get('is_json'):
                 content_type = 'json'
             
+            text = event.raw_content
+            # End the read transaction, so no connection sits idle in one while Ollama works
+            self.db.session.commit()
+
             # Generate summary
-            summary = self.processor.generate_summary(event.raw_content, content_type)
+            summary = self.processor.generate_summary(text, content_type)
             if not summary:
                 return False
             
             # Extract tags
-            tags = self.processor.extract_tags(event.raw_content, summary)
+            tags = self.processor.extract_tags(text, summary)
             
             # Analyze sentiment
-            sentiment = self.processor.analyze_sentiment(event.raw_content)
+            sentiment = self.processor.analyze_sentiment(text)
 
             # Write only while the text is unchanged, so a scrub or delete during analysis wins,
             # and add sentiment to the metadata as it is now, not as it was before analysis
-            text = event.raw_content
             self.db.session.expire_all()
             current = self.db.session.get(ClipboardEvent, event_id)
             if not current or current.raw_content != text:
                 return False
+            if current.processed_summary:
+                return True  # Capture analysed it meanwhile
             metadata = _load_metadata(current.event_metadata)
             if sentiment:
                 metadata['sentiment'] = sentiment
             updated = ClipboardEvent.query.filter(
                 ClipboardEvent.id == event_id, ClipboardEvent.raw_content == text
-            ).update({'processed_summary': summary, 'tags': ','.join(tags) if tags else '',
-                      'event_metadata': metadata}, synchronize_session=False)
+            ).update({'processed_summary': summary, 'event_metadata': metadata,
+                      **({'tags': ','.join(tags)} if tags else {})}, synchronize_session=False)
             self.db.session.commit()
             if not updated:
                 return False
@@ -353,7 +366,7 @@ class ProcessingQueue:
                 self.logger.error(f'Command event {event_id} not found')
                 return False
             
-            if not event.command:
+            if not event.command or event.command == SENSITIVE_PLACEHOLDER:
                 return False
             
             # Generate analysis/tags for command
@@ -412,6 +425,7 @@ class ProcessingQueue:
             if event_type in ('command', 'all'):
                 # Find command events without tags
                 unprocessed = CommandEvent.query.filter(
+                    CommandEvent.command != SENSITIVE_PLACEHOLDER,
                     (CommandEvent.event_metadata == None) |
                     CommandEvent.event_metadata.notlike('%"command_tags"%'),
                     CommandEvent.id.notin_(self._recent_failures(self.failed_command_ids))

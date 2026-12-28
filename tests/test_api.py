@@ -788,3 +788,62 @@ def test_scrub_clears_a_summary_written_while_it_ran(app, monkeypatch):
         assert (event.raw_content, event.processed_summary, event.tags) == ('[SENSITIVE_CONTENT_FILTERED]', None, None)
         db.session.delete(event)
         db.session.commit()
+
+
+def test_api_analysis_leaves_filtered_and_finished_copies_alone(app, monkeypatch):
+    from extensions import db
+    from llm_processor import ProcessingQueue
+    from models_extended import ClipboardEvent, CommandEvent
+
+    with app.app_context():
+        hidden = ClipboardEvent(raw_content='[SENSITIVE_CONTENT_FILTERED]')
+        hidden_command = CommandEvent(command='[SENSITIVE_CONTENT_FILTERED]')
+        copy = ClipboardEvent(raw_content='being analysed by capture too')
+        db.session.add_all([hidden, hidden_command, copy])
+        db.session.commit()
+        ids = hidden.id, hidden_command.id, copy.id
+        queue = ProcessingQueue(db)
+
+        def capture_is_faster(content, content_type):
+            assert '[SENSITIVE' not in content
+            if content == 'being analysed by capture too':
+                stored = db.session.get(ClipboardEvent, ids[2])
+                stored.processed_summary, stored.tags = 'from capture', 'good,tags'
+                db.session.commit()
+            return 'from the API'
+
+        def no_tags(content, *args, **kwargs):
+            assert '[SENSITIVE' not in content
+            return []
+
+        monkeypatch.setattr(queue.processor, 'generate_summary', capture_is_faster)
+        monkeypatch.setattr(queue.processor, 'extract_tags', no_tags)
+        monkeypatch.setattr(queue.processor, 'analyze_sentiment', lambda content: {})
+        queue.process_unprocessed_events(limit=1000, event_type='all')
+        assert not queue.process_clipboard_event(ids[0]) and not queue.process_command_event(ids[1])
+
+        db.session.expire_all()
+        copy = db.session.get(ClipboardEvent, ids[2])
+        assert (copy.processed_summary, copy.tags) == ('from capture', 'good,tags')
+        assert db.session.get(ClipboardEvent, ids[0]).processed_summary is None
+        for model, event_id in ((ClipboardEvent, ids[0]), (CommandEvent, ids[1]), (ClipboardEvent, ids[2])):
+            db.session.delete(db.session.get(model, event_id))
+        db.session.commit()
+
+
+def test_api_does_not_analyse_without_the_model(monkeypatch):
+    import requests
+    from llm_processor import OllamaProcessor
+
+    class Response:
+        status_code = 200
+        models: list = []
+
+        def json(self):
+            return {'models': self.models}
+
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: Response())
+    processor = OllamaProcessor(model='some-model')
+    assert not processor.is_available() and processor.generate_summary('short') == ''
+    Response.models = [{'name': 'some-model:latest'}]
+    assert processor.is_available()
