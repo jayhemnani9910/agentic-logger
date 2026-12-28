@@ -847,3 +847,34 @@ def test_api_does_not_analyse_without_the_model(monkeypatch):
     assert not processor.is_available() and processor.generate_summary('short') == ''
     Response.models = [{'name': 'some-model:latest'}]
     assert processor.is_available()
+
+
+def test_api_batch_goes_on_when_a_copy_is_deleted_meanwhile(app, monkeypatch):
+    from extensions import db
+    from llm_processor import ProcessingQueue
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        copies = [ClipboardEvent(raw_content=f'batch copy {i}', tags='from,capture') for i in range(3)]
+        db.session.add_all(copies)
+        db.session.commit()
+        ids = [copy.id for copy in copies]
+        queue = ProcessingQueue(db)
+
+        def summary(content, content_type):
+            if content != 'batch copy 0':
+                return 'sum'
+            ClipboardEvent.query.filter_by(id=ids[0]).delete(synchronize_session=False)
+            db.session.commit()
+            return ''
+
+        monkeypatch.setattr(queue.processor, 'generate_summary', summary)
+        monkeypatch.setattr(queue.processor, 'extract_tags', lambda content, summary: ['api'])
+        monkeypatch.setattr(queue.processor, 'analyze_sentiment', lambda content: {})
+        queue.process_unprocessed_events(limit=1000)
+        db.session.expire_all()
+        for event_id in ids[1:]:
+            copy = db.session.get(ClipboardEvent, event_id)
+            assert (copy.processed_summary, copy.tags) == ('sum', 'from,capture')
+            db.session.delete(copy)
+        db.session.commit()

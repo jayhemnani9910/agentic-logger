@@ -878,8 +878,8 @@ def test_missing_summaries_are_queued_once_ollama_is_there(app, orchestrator, mo
     monkeypatch.setattr(orchestrator.llm_processor, 'generate_embedding', lambda text: None)
     # Ollama gone halfway through the queue: tried again once it is back
     assert ollama(available=False)
-    # A summary that fails with Ollama there is not retried forever
-    assert not ollama(available=True)
+    # A summary that fails with Ollama there gets three tries, not endless ones
+    assert [ollama(available=True) for _ in range(3)] == [True, True, False]
 
     with app.app_context():
         for saved in (event_id, old_id):
@@ -1080,7 +1080,7 @@ def test_cleanup_leaves_an_image_alone_while_its_event_is_saved(app, orchestrato
     ('```json\n["flight",\n "schedule"]\n```', ['flight', 'schedule']),
     ('Tags: [flight, schedule]', ['flight', 'schedule']),
     ('flight, schedule', ['flight', 'schedule']),
-    ('["C#", "Terminänderung", "会议"]', ['C#', 'Terminänderung', '会议']),
+    ('["C#", "int[]", "Terminänderung", "会议"]', ['C#', 'int[]', 'Terminänderung', '会议']),
     ('[{"tag": "flight"}, 3, null, "schedule"]', ['schedule']),  # The dashboard can only show text
     ('[]', []),
     ('I cannot find any tags because this text has no content to speak of.', []),
@@ -1092,3 +1092,10 @@ def test_tags_are_clean_however_the_model_writes_them(monkeypatch, answer, tags)
     monkeypatch.setattr(LLMProcessor, 'available', True)
     monkeypatch.setattr(processor, '_call_ollama', lambda *a, **k: answer)
     assert processor.extract_tags('text') == tags
+
+
+def test_a_stopped_analysis_thread_leaves_the_queue_ready(orchestrator, monkeypatch):
+    monkeypatch.setattr(orchestrator, 'queue_unfinished_analysis', lambda: 0)  # Rows of other tests
+    orchestrator.analysis_queue.put(None)
+    orchestrator._analysis_loop()
+    assert not orchestrator.analysis_queue.unfinished_tasks

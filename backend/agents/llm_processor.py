@@ -137,10 +137,9 @@ Respond ONLY with a JSON array of tags:
         array = re.search(r'\[.*\]', result.replace('\\"', '"'), re.DOTALL)
         text = array.group() if array else f'[{result}]'
         try:
-            tags = json.loads(text)
+            tags = [tag.strip() for tag in json.loads(text) if isinstance(tag, str)]
         except ValueError:
-            tags = text.split(',')
-        tags = [tag.strip(' \n[]"\'`') for tag in tags if isinstance(tag, str)]
+            tags = [tag.strip(' \n[]"\'`') for tag in text.split(',')]
         return [tag for tag in tags if 0 < len(tag) < 40][:5]
 
     def process_text_event(self, content: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

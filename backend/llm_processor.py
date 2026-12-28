@@ -338,7 +338,7 @@ class ProcessingQueue:
             updated = ClipboardEvent.query.filter(
                 ClipboardEvent.id == event_id, ClipboardEvent.raw_content == text
             ).update({'processed_summary': summary, 'event_metadata': metadata,
-                      **({'tags': ','.join(tags)} if tags else {})}, synchronize_session=False)
+                      **({'tags': ','.join(tags)} if tags and not current.tags else {})}, synchronize_session=False)
             self.db.session.commit()
             if not updated:
                 return False
@@ -415,12 +415,12 @@ class ProcessingQueue:
                     ClipboardEvent.id.notin_(self._recent_failures(self.failed_clipboard_ids))
                 ).limit(limit).all()
                 
-                for event in unprocessed:
-                    if self.process_clipboard_event(event.id):
+                for event_id in [event.id for event in unprocessed]:
+                    if self.process_clipboard_event(event_id):
                         stats['processed'] += 1
                     else:
                         stats['failed'] += 1
-                        self.failed_clipboard_ids[event.id] = time.monotonic()
+                        self.failed_clipboard_ids[event_id] = time.monotonic()
             
             if event_type in ('command', 'all'):
                 # Find command events without tags
@@ -431,12 +431,12 @@ class ProcessingQueue:
                     CommandEvent.id.notin_(self._recent_failures(self.failed_command_ids))
                 ).order_by(CommandEvent.id).limit(limit).all()
                 
-                for event in unprocessed:
-                    if self.process_command_event(event.id):
+                for event_id in [event.id for event in unprocessed]:
+                    if self.process_command_event(event_id):
                         stats['processed'] += 1
                     else:
                         stats['failed'] += 1
-                        self.failed_command_ids[event.id] = time.monotonic()
+                        self.failed_command_ids[event_id] = time.monotonic()
         
         except Exception as e:
             self.db.session.rollback()

@@ -80,7 +80,7 @@ class EventOrchestrator:
         self.analysis_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         # Copies whose summary was tried again in this run, so one that always fails is not retried forever
-        self.summaries_failed: set[int] = set()
+        self.summaries_failed: Dict[int, int] = {}  # Event id -> how often
         # Image files whose event could not be saved, removed later unless a retry worked
         self.unsaved_images: set[Optional[str]] = set()
         self._image_lock = threading.Lock()
@@ -230,6 +230,7 @@ class EventOrchestrator:
             if not any(missing.values()):
                 return
 
+            asked = self.llm_processor.available
             summary, tags, embedding = self._analyse(text)
             found = {'processed_summary': summary, 'tags': tags, 'embedding': embedding}
             updates = {field: value for field, value in found.items() if value and missing[field]}
@@ -239,9 +240,10 @@ class EventOrchestrator:
                     .update(updates, synchronize_session=False)
                 self.db.session.commit()
             if summary:
-                self.summaries_failed.discard(event_id)
-            elif missing['processed_summary'] and self.llm_processor.available:
-                self.summaries_failed.add(event_id)
+                self.summaries_failed.pop(event_id, None)
+            elif missing['processed_summary'] and asked and self.llm_processor.available:
+                # Only when Ollama was there before and after; being away is no failure of this copy
+                self.summaries_failed[event_id] = self.summaries_failed.get(event_id, 0) + 1
             print(f"   Analysed event {event_id}, summary: {bool(summary)}")
 
     def queue_unfinished_analysis(self, limit: int = 100) -> int:
@@ -265,7 +267,7 @@ class EventOrchestrator:
             ids = [event_id for (event_id,) in self.db.session.query(ClipboardEvent.id).filter(
                 or_(ClipboardEvent.processed_summary.is_(None), ClipboardEvent.processed_summary == ''),
                 ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
-                ClipboardEvent.id.notin_(self.summaries_failed),
+                ClipboardEvent.id.notin_([i for i, times in self.summaries_failed.items() if times >= 3]),
                 ClipboardEvent.timestamp >= datetime.utcnow() - timedelta(days=30),
             ).order_by(ClipboardEvent.id.desc()).limit(limit)]
         for event_id in ids:
@@ -369,6 +371,7 @@ class EventOrchestrator:
             except Exception as e:
                 print(f"   Analysis of event {event_id} failed: {e}")
             self.analysis_queue.task_done()
+        self.analysis_queue.task_done()
 
     def _on_activity_event(self, activity_data: Dict[str, Any]):
         """Handle activity change event"""

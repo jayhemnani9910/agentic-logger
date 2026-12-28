@@ -38,6 +38,8 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - The redis container is gone; nothing used it.
 - The API container no longer runs as root.
 - `setup.sh` waits for the API and fails when it does not start.
+- `setup.sh` gives an existing database the password from `.env`, which may hold any character.
+- App names on X11 come from `xprop` (package `x11-utils`).
 
 ### Fixed
 
@@ -54,6 +56,11 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Copies made while Ollama was off never got a summary.
 - Odd API input gave a server error instead of a clear message.
 - Event counts on agent sessions.
+- Other web pages could delete events or start analysis through the API.
+- Folder names of commands went around the credential filter.
+- Captured commands were printed to the terminal.
+- Tags with stray quotes and brackets when the model wrote its list differently.
+- A slow answer to an older search replaced the newer one.
 
 ## [0.1.0] - 2026-11-09
 
