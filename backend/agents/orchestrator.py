@@ -12,7 +12,8 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional, Tuple
 
 import psutil
-from sqlalchemy import Text, cast, or_
+from sqlalchemy import Text, cast, exists, func, or_
+from sqlalchemy.orm import aliased
 
 import images
 
@@ -275,6 +276,30 @@ class EventOrchestrator:
             self.analysis_queue.put(event_id)
         return len(ids)
 
+    def embed_new_texts(self, limit: int = 500) -> int:
+        """Embed the newest commands and window titles semantic search does not know yet, each distinct text once"""
+        embedded = 0
+        with self.app.app_context():
+            for column in (CommandEvent.command, ActivityEvent.window_title):
+                model = column.class_
+                known = aliased(model)
+                known_text = getattr(known, column.key)
+                texts = [text for (text,) in self.db.session.query(column).filter(
+                    model.embedding.is_(None),
+                    column.notin_(['', SENSITIVE_PLACEHOLDER]),
+                    ~exists().where(known_text == column, known.embedding.isnot(None)),
+                ).group_by(column).order_by(func.max(model.id).desc()).limit(limit)]
+                # End the read transaction before the slow part
+                self.db.session.commit()
+                embeddings = self.llm_processor.generate_embeddings(texts) if texts else None
+                for text, embedding in zip(texts, embeddings or []):
+                    # Looked up again: an event deleted or scrubbed meanwhile stays that way
+                    newest = self.db.session.query(func.max(model.id)).filter(column == text).scalar()
+                    embedded += model.query.filter(model.id == newest, column == text) \
+                        .update({'embedding': embedding}, synchronize_session=False)
+                self.db.session.commit()
+        return embedded
+
     def remove_deleted_images(self):
         """Remove image files of events deleted through the API, which cannot reach this folder"""
         with self.app.app_context():
@@ -308,6 +333,7 @@ class EventOrchestrator:
                         print(f"   Deleted {deleted} events older than {RETENTION_DAYS} days")
                 self.remove_deleted_images()
                 self.queue_missing_summaries()
+                self.embed_new_texts()
             except Exception as e:
                 # The failed app context already removed its session, which rolled it back
                 print(f"   Cleanup failed: {e}")

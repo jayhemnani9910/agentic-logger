@@ -186,9 +186,9 @@ def get_stats():
 # Semantic Search Endpoints
 @api_bp.route('/search/semantic', methods=['POST'])
 def semantic_search():
-    """Perform semantic search across clipboard events"""
+    """Perform semantic search across copies, windows and commands"""
     try:
-        from search import EmbeddingUnavailable, semantic_search as search_clipboard
+        from search import SEARCHED, EmbeddingUnavailable, semantic_search as search_events
 
         data = json_object()
         query = text_value(data.get('query'))
@@ -201,7 +201,7 @@ def semantic_search():
             return jsonify({'error': 'Query parameter required'}), 400
 
         try:
-            results = search_clipboard(query, limit, min_similarity)
+            results = search_events(query, limit, min_similarity, data.get('types') or tuple(SEARCHED))
         except EmbeddingUnavailable as e:
             return jsonify({'error': str(e)}), 503
         return jsonify({

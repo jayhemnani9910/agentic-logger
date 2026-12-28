@@ -73,9 +73,11 @@ def scrub(apply: bool = False) -> dict:
             found['clipboard'].append(event.id)
     for event in ActivityEvent.query.order_by(ActivityEvent.id):
         if _scrub_fields(event, WINDOW_FIELDS):
+            event.embedding = db.null()
             found['activity'].append(event.id)
     for event in CommandEvent.query.order_by(CommandEvent.id):
         if _scrub_fields(event, ('command',)):
+            event.embedding = db.null()
             # Tags the summary queue made from the command
             metadata = _metadata_dict(event.event_metadata)
             if metadata.pop('command_tags', None) is not None:

@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS activity_events (
     application VARCHAR(255),
     url VARCHAR(500),
     event_metadata VARCHAR(2000),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    embedding JSON
 );
 
 -- Shell Command Events Table
@@ -57,7 +58,8 @@ CREATE TABLE IF NOT EXISTS command_events (
     working_directory VARCHAR(500),
     exit_code INTEGER,
     event_metadata VARCHAR(2000),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    embedding JSON
 );
 
 -- OCR Results Table

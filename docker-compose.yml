@@ -54,7 +54,7 @@ services:
 
   # PostgreSQL Database
   postgres:
-    image: postgres:15-alpine
+    build: ./postgres
     container_name: agentic-logger-postgres
     restart: unless-stopped
     environment:

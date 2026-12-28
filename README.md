@@ -94,7 +94,7 @@ flowchart LR
 
 The dashboard refreshes itself every 10 seconds. Copy anything back with one click, filter a list by text or kind, or show only the commands that failed.
 
-Search in two ways: press Enter to search the clipboard by meaning, or Shift+Enter to find exact words in copies, windows and commands.
+Search in two ways: press Enter to search by meaning, or Shift+Enter to find exact words in copies, windows and commands.
 
 Open any event and choose **Around this moment** to see what you copied, looked at and ran in the 10 minutes before and after it, for example the page and the error that led to a fix.
 
@@ -142,7 +142,8 @@ Copy `.env.example` to `.env` to change a setting. All are optional.
 | `GET /api/clipboard/<id>/details` (also `activity`, `commands`) | One event in full |
 | `GET /api/clipboard/<id>/image` | The copied image |
 | `POST /api/search` | Search everything captured |
-| `POST /api/search/semantic`, `/api/search/keywords` | Search the clipboard |
+| `POST /api/search/semantic` | Search copies, windows and commands by meaning; `types` picks some of them |
+| `POST /api/search/keywords` | Search the clipboard for any of the words |
 | `GET /api/timeline?at=<time>&minutes=10` | Everything around one moment |
 | `GET /api/stats` | Capture counts and top apps |
 | `POST /api/events`, `GET /api/events` | Log events from your own agents |

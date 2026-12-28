@@ -601,3 +601,69 @@ def test_clipboard_kinds_can_be_filtered(app, client):
     for kind in ('url', 'text', 'image'):
         found = client.get(f'/api/clipboard?content_type={kind}&search=kind').get_json()['data']
         assert [event['raw_content'] for event in found] == [f'kind {kind}']
+
+
+def test_semantic_search_finds_commands_and_windows_once(app, client, monkeypatch):
+    import search
+    from agents.orchestrator import EventOrchestrator
+    from extensions import db
+    from models_extended import ActivityEvent, CommandEvent
+
+    monkeypatch.setattr('agents.llm_processor.LLMProcessor._check_ollama', lambda self: False)
+    orchestrator = EventOrchestrator(app, db)
+    vectors = {'git reset --soft HEAD~1': 1.0, 'ls': 0.1, 'Undo a commit - Browser': 0.8}
+    # 384 numbers like the real model, so PostgreSQL compares them itself when it can
+    def embed(texts):
+        return [[vectors.get(text, 0.0), 1 - vectors.get(text, 0.0)] + [0.0] * 382 for text in texts]
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embeddings', embed)
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [1.0] + [0.0] * 383)
+
+    with app.app_context():
+        rows = [CommandEvent(command=command) for command in ('git reset --soft HEAD~1', 'ls', 'git reset --soft HEAD~1')]
+        rows.append(ActivityEvent(window_title='Undo a commit - Browser', application='Browser'))
+        for row in rows:
+            db.session.add(row)
+            db.session.commit()
+        newest = rows[2].id
+        db.session.commit()  # So what the other session writes is seen here
+
+        orchestrator.embed_new_texts()
+        assert orchestrator.embed_new_texts() == 0
+        same = CommandEvent.query.filter_by(command='git reset --soft HEAD~1')
+        assert [row.embedding is not None for row in same.order_by(CommandEvent.id)] == [False, True]
+        db.session.commit()
+
+        # Another one of the same: found without embedding it again, and it is the one shown
+        again = CommandEvent(command='git reset --soft HEAD~1')
+        db.session.add(again)
+        db.session.commit()
+        assert orchestrator.embed_new_texts() == 0 and again.id > newest
+        newest = again.id
+        rows.append(again)
+        db.session.commit()
+
+    results = client.post('/api/search/semantic', json={'query': 'undo last commit', 'min_similarity': 0.5}).get_json()['results']
+    assert [(result['type'], result['event']['id']) for result in results[:1]] == [('command', newest)]
+    assert [result['type'] for result in results] == ['command', 'activity']
+    only = client.post('/api/search/semantic', json={'query': 'undo', 'types': ['activity']}).get_json()['results']
+    assert {result['type'] for result in only} == {'activity'}
+
+    with app.app_context():
+        for row in rows:
+            db.session.delete(db.session.merge(row))
+        db.session.commit()
+
+
+def test_scrub_clears_command_embeddings(app):
+    from extensions import db
+    from models_extended import CommandEvent
+    from scrub import scrub
+
+    with app.app_context():
+        command = CommandEvent(command='export API_KEY=abc123', embedding=[1.0])
+        db.session.add(command)
+        db.session.commit()
+        scrub(apply=True)
+        assert db.session.get(CommandEvent, command.id).embedding is None
+        db.session.delete(command)
+        db.session.commit()

@@ -96,7 +96,12 @@ Summary:"""
         return result[:max_length] if result else None
     
     def generate_embedding(self, text: str) -> Optional[list]:
-        """Generate vector embeddings for semantic search"""
+        """Generate the vector embedding of a text for semantic search"""
+        embeddings = self.generate_embeddings([text])
+        return embeddings[0] if embeddings else None
+
+    def generate_embeddings(self, texts: list) -> Optional[list]:
+        """Generate many embeddings at once, which is much faster than one by one"""
         try:
             from sentence_transformers import SentenceTransformer
             
@@ -104,7 +109,7 @@ Summary:"""
                 if not self.embedding_model:
                     self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
             
-            return self.embedding_model.encode([text])[0].tolist()
+            return self.embedding_model.encode(texts).tolist()
         except Exception as e:
             print(f"Error generating embedding: {e}")
             return None
