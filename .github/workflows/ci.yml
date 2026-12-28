@@ -64,6 +64,11 @@ jobs:
         run: ./setup.sh
       - name: The API runs without root
         run: test "$(docker compose exec -T backend stat -c %u /proc/1)" != 0
+      - name: Search by meaning runs in PostgreSQL
+        run: |
+          docker compose exec -T postgres psql -U postgres -d agentic_logger -tAc \
+            "SELECT count(*) FROM information_schema.columns WHERE column_name = 'embedding_vector'" | grep -qx 3
+          curl -sf http://localhost:8000/api/search/semantic -H 'Content-Type: application/json' -d '{"query": "a"}'
       - name: Back up and restore
         run: |
           ./backup.sh history.tar.gz

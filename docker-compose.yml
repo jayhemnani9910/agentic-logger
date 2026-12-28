@@ -3,6 +3,7 @@ services:
   ui:
     build: ./frontend
     container_name: agentic-logger-ui
+    init: true  # Passes the stop signal on, or every stop takes 10 seconds
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
