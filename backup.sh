@@ -42,12 +42,17 @@ fi
 
 FILE=$(in_start_dir "${1:-agentic-logger-$(date +%Y-%m-%d-%H%M).tar.gz}")
 [ ! -e "$FILE" ] || { echo "❌ $FILE already exists"; exit 1; }
+# Under another name until it is complete, so a failed backup never looks like a good one
+trap 'rm -rf "$WORK" "$FILE.part"' EXIT
 docker compose exec -T postgres pg_dump -U postgres -Fc agentic_logger > "$WORK/history.dump"
 if [ -d "$IMAGES" ]; then
-    tar czf "$FILE" -C "$WORK" history.dump --transform 's,^\.,images,' -C "$IMAGES" .
+    # 1 means an image came or went meanwhile, which is fine while capture runs; 2 is a real failure
+    tar czf "$FILE.part" --warning=no-file-changed --warning=no-file-removed \
+        -C "$WORK" history.dump --transform 's,^\.,images,' -C "$IMAGES" . || [ $? = 1 ]
 else
     echo "No image folder at $IMAGES, saving the history alone"
-    tar czf "$FILE" -C "$WORK" history.dump
+    tar czf "$FILE.part" -C "$WORK" history.dump
 fi
-own "$FILE"
+own "$FILE.part"
+mv "$FILE.part" "$FILE"
 echo "✅ Saved to $FILE ($(du -h "$FILE" | cut -f1)). It is not encrypted, so keep it somewhere private."
