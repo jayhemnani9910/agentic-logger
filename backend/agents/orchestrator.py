@@ -258,18 +258,17 @@ class EventOrchestrator:
                 model = column.class_
                 known = aliased(model)
                 known_text = getattr(known, column.key)
-                texts = [text for (text,) in self.db.session.query(column).filter(
+                newest = self.db.session.query(func.max(model.id), column).filter(
                     model.embedding.is_(None),
                     column.notin_(['', SENSITIVE_PLACEHOLDER]),
                     ~exists().where(known_text == column, known.embedding.isnot(None)),
-                ).group_by(column).order_by(func.max(model.id).desc()).limit(limit)]
+                ).group_by(column).order_by(func.max(model.id).desc()).limit(limit).all()
                 # End the read transaction before the slow part
                 self.db.session.commit()
-                embeddings = self.llm_processor.generate_embeddings(texts) if texts else None
-                for text, embedding in zip(texts, embeddings or []):
-                    # Looked up again: an event deleted or scrubbed meanwhile stays that way
-                    newest = self.db.session.query(func.max(model.id)).filter(column == text).scalar()
-                    embedded += model.query.filter(model.id == newest, column == text) \
+                embeddings = self.llm_processor.generate_embeddings([text for _, text in newest]) if newest else None
+                for (event_id, text), embedding in zip(newest, embeddings or []):
+                    # Only while the text is unchanged: a scrub or delete meanwhile wins
+                    embedded += model.query.filter(model.id == event_id, column == text) \
                         .update({'embedding': embedding}, synchronize_session=False)
                 self.db.session.commit()
         return embedded
