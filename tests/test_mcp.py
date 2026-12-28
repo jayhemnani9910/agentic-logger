@@ -106,3 +106,19 @@ def test_mcp_speaks_the_protocol(tmp_path):
     assert [tool['name'] for tool in tools] == ['search_history', 'history_around']
     assert all(tool['annotations']['readOnlyHint'] for tool in tools)
     assert answers[3]['isError'] and 'not running' in answers[3]['content'][0]['text']
+
+
+def test_mcp_searches_by_meaning_within_the_time_asked(history, app, monkeypatch):
+    import search
+    from extensions import db
+    from models_extended import CommandEvent
+
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [1.0, 0.0])
+    with app.app_context():
+        CommandEvent.query.filter(CommandEvent.command.like('mcpword%')).update({'embedding': [1.0, 0.1]})
+        db.session.commit()
+
+    texts = [event['text'] for event in mcp_server.search_history('ship it', by_meaning=True)['events']]
+    assert 'mcpword deploy' in texts and 'mcpword long ago' not in texts
+    monkeypatch.setenv('MCP_SHARE', 'nothing')
+    assert mcp_server.search_history('ship it', by_meaning=True)['events'] == []

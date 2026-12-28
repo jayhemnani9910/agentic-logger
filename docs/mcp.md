@@ -11,7 +11,7 @@ Other clients want the same thing as JSON: `{"command": "/path/to/agentic-logger
 
 | Tool | Finds |
 |---|---|
-| `search_history` | Events holding every word you ask for, in the last 7 days (30 at most) |
+| `search_history` | Events holding every word you ask for, or the closest in meaning, in the last 7 days (30 at most) |
 | `history_around` | What happened just before and after one moment |
 
 ## Before you turn it on

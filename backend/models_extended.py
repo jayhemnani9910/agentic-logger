@@ -138,6 +138,7 @@ class CommandEvent(db.Model):
             'id': self.id,
             'timestamp': utc_iso(self.timestamp),
             'command': self.command,
+            'folder': self.working_directory,
             'user': self.user_name,
             'exit_code': self.exit_code,
         }

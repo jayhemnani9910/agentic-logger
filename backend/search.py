@@ -2,6 +2,7 @@
 Semantic search over saved copies, windows and commands
 """
 import heapq
+from datetime import datetime, timedelta
 
 import numpy as np
 from sqlalchemy import func, text
@@ -61,8 +62,9 @@ def _best_in_python(model, query_embedding: list, limit: int) -> list:
     return best
 
 
-def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, kinds=tuple(SEARCHED)):
-    """Rank every saved event with an embedding by cosine similarity to the query"""
+def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, kinds=tuple(SEARCHED),
+                    hours: int = 0):
+    """Rank every saved event with an embedding by cosine similarity to the query, of the last hours if given"""
     query_embedding = embedder.generate_embedding(query)
     if not query_embedding:
         raise EmbeddingUnavailable('The search model is not available. It is downloaded on the first search, '
@@ -71,12 +73,15 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
         return []
 
     find_best = _best_in_database if len(query_embedding) == 384 and _has_vector_columns() else _best_in_python
+    # The time is checked on the closest ones, because an embedding may sit on an older event with the same text
+    candidates = limit * 10 if hours else limit
+    since = datetime.utcnow() - timedelta(hours=hours) if hours else datetime.min
     results = []
     for kind, (result_type, column) in SEARCHED.items():
         if kind not in kinds:
             continue
         model = column.class_
-        best = {event_id: similarity for similarity, event_id in find_best(model, query_embedding, limit)
+        best = {event_id: similarity for similarity, event_id in find_best(model, query_embedding, candidates)
                 if similarity >= min_similarity}
         # An event deleted since is left out
         events = model.query.filter(model.id.in_(best)).all()
@@ -86,6 +91,6 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
             latest = db.session.query(func.max(model.id)).filter(column.in_(similarities)).group_by(column)
             events = model.query.filter(model.id.in_(latest)).all()
         results += [{'type': result_type, 'event': event.to_dict(), 'similarity': similarities[getattr(event, column.key)]}
-                    for event in events]
+                    for event in events if event.timestamp and event.timestamp >= since]
     results.sort(key=lambda result: result['similarity'], reverse=True)
     return results[:limit]

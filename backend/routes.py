@@ -202,7 +202,8 @@ def semantic_search():
             return jsonify({'error': 'Query parameter required'}), 400
 
         try:
-            results = search_events(query, limit, min_similarity, data.get('types') or tuple(SEARCHED))
+            results = search_events(query, limit, min_similarity, texts(data.get('types')) or tuple(SEARCHED),
+                                    whole(data.get('hours'), 0, high=MAX_HOURS))
         except EmbeddingUnavailable as e:
             return jsonify({'error': str(e)}), 503
         return jsonify({
