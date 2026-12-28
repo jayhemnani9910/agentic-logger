@@ -112,7 +112,7 @@ def search_history(query: str, days: int = 7, limit: int = 10, by_meaning: bool 
         items = []  # For the API, no types means all of them
     elif by_meaning:
         items = [{**result['event'], 'type': result['type']}
-                 for result in call_api('/api/search/semantic', {**question, 'min_similarity': 0.25})['results']]
+                 for result in call_api('/api/search/semantic', {**question, 'min_similarity': 0.2})['results']]
     else:
         items = call_api('/api/search', question)['data']
     reply = as_reply(items, limit)
