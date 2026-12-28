@@ -29,8 +29,16 @@ SENSITIVE_PATTERNS = [
         # --password hunter2, but not $PASSWORD, <password> or a sentence about the flag
         r"\s--?[a-z-]*(?:password|passwd|passphrase|token|secret|api-?key)\s+[\"']?"
         r"(?!(?:flag|option|argument|parameter|to|is|are|and|or|if|for|as|in|with|from|instead)\b)[^\s$<\"'-]",
-        r"\b(?:mysql\w*|mariadb|sshpass)\b[^\n]{0,300}\s-p\s*[^\s-]",
-        r"\blogin\s[^\n]{0,300}\s-p[\s=]*[^\s$-]",  # docker login -u me -p hunter2
+        r"(?-i:\b[A-Z0-9_]{0,60}(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|ACCESS_KEY)_[A-Z0-9_]{1,60}="
+        r"(?!\d{1,6}\b)[^\s=]+)",  # DB_PASSWORD_PROD=, but not TOKEN_LIMIT=4096
+        r"\bpass=[^\s=]+",  # mount -o username=me,pass=hunter2
+        # -p in small letters: -P is a port, and so is -p 3306:3306. The gap ends where the next command starts
+        r"\b(?:mysql\w*|mariadb|sshpass)\b[^\n;&|]{0,300}\s(?-i:-p)\s*(?!\d+:\d)[^\s-]",
+        r"\b(?:docker|podman|buildah|skopeo|nerdctl|helm|registry|oras|az|oc)\s+login\b[^\n;&|]{0,300}"
+        r"\s(?-i:-p)[\s=]*[^\s$-]",  # docker login -u me -p hunter2
+        r"\bredis-cli\b[^\n;&|]{0,300}\s(?-i:-a)\s*[^\s$-]",
+        r"\s-pass(?:in|out)?\s+pass:\S",  # openssl
+        r"\baws\s+configure\s+set\s+\S{0,60}(?:secret|token|key)\S{0,60}\s+[^\s$]",
         r"\bbearer\s+[a-z0-9._~+/-]{10,}",
         r"\bauthorization[\"']?\s*[:=]\s*[\"']?(?:basic|token|digest|apikey)\s+\S+",
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
@@ -41,7 +49,7 @@ SENSITIVE_PATTERNS = [
         r"|npm_[a-z0-9]{36}|(?-i:hf_[a-zA-Z0-9]{30,})|(?-i:SG\.[\w-]{16,}\.[\w-]{16,})|pypi-[a-z0-9_-]{50,})",
         r"\beyJ[a-z0-9_-]{8,}\.eyJ[a-z0-9_-]{8,}\.",  # JSON web token
         r"\b[a-z][a-z0-9+.-]{0,30}://[^\s:/@]*:[^\s/@]+@",  # user:password@ in a URL
-        r"\b(curl|wget)\b.{0,300}\s(-u|--user)[\s=]*\S+:\S+",  # curl -u user:password, not docker -u 1000:1000
+        r"\b(curl|wget)\b.{0,300}\s(-u|--user)[\s=]{0,5}[^\s:]{0,200}:\S+",  # curl -u user:password, not docker -u 1000:1000
     )
 ]
 
@@ -60,7 +68,7 @@ def _has_card_number(text: str) -> bool:
 
 def filter_sensitive_content(text: str) -> str:
     """Replace the whole text when it looks like it holds a credential"""
-    one_line = text.replace('\\\n', ' ')  # A command split over lines with backslashes
+    one_line = re.sub(r'\\\r?\n', ' ', text)  # A command split over lines with backslashes
     if any(pattern.search(one_line) for pattern in SENSITIVE_PATTERNS) or _has_card_number(text):
         return SENSITIVE_PLACEHOLDER
     return text

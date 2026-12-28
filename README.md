@@ -66,7 +66,7 @@ Shell history does not record exit codes, folders or durations. To save those to
 source /path/to/agentic-logger/shell-hook.sh
 ```
 
-The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never written.
+The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never written. In bash, the same command twice in a row counts once if your history skips duplicates.
 
 Without the hook, exit codes show as unknown.
 Bash writes history only when a shell exits, so commands show up late. To save each command right away, add this to `~/.bashrc`:
@@ -105,7 +105,7 @@ Open any event and choose **Around this moment** to see what you copied, looked 
 
 - Nothing leaves your machine, unless you let an agent search it (see [docs/mcp.md](docs/mcp.md)). Summaries use your local Ollama, and embeddings run locally after a one-time model download.
 - Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password is **not** caught by it. Copies that a password manager marks as secret (KeePassXC, Bitwarden and others do) are skipped on Linux.
-- Nothing is saved from private browser windows, or from any window with a word from `EXCLUDE_WINDOWS` in its title or app name. This goes by the active window, so it needs window tracking to work on your desktop.
+- Nothing is saved from windows with a word from `EXCLUDE_WINDOWS` in their title or app name, nor from private browser windows that say so in their title, as in Firefox and Edge. Chrome may not say so: pause capture first. This goes by the active window, so it needs window tracking to work on your desktop.
 - Delete any event from its detail view. Its image file is removed by the capture process within a minute.
 - After the filter learns a new pattern, `./scrub.sh` lists saved events it would now catch, and `./scrub.sh --apply` replaces them, with their summaries, embeddings and images.
 - All ports are published on `127.0.0.1` only, and the API answers only to `localhost` and `127.0.0.1`, so a web page cannot reach it through DNS rebinding. The API has no login, so do not expose it to a network.

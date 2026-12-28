@@ -54,12 +54,25 @@ def test_credentials_are_filtered(text):
                                   'secretary: Ann', 'sorted(names, key=len)', 'primary_key=True', 'bypass=1',
                                   'PASS: test_login', 'pass the --token flag to it', 'deploy --token $DEPLOY_TOKEN',
                                   'docker run -p 80:80 nginx', 'ssh -p 2222 host', 'tail login.log; mkdir -p logs',
-                                  'order 4111 1111 1111 1112', '1700000000000000'])
+                                  'order 4111 1111 1111 1112', '1700000000000000', 'TOKEN_LIMIT=4096',
+                                  'mysql -h db -P 3306 -u me', 'docker run -d --name mysql -p 3306:3306 mysql:8',
+                                  'sudo apt install mysql-server && mkdir -p /var/lib/x', 'cd login && mkdir -p src/x',
+                                  'see the login page, then run cp -p a b', 'aws configure set region eu-west-1'])
 def test_ordinary_text_is_kept(text):
     assert filter_sensitive_content(text) == text
 
 
-@pytest.mark.parametrize('word', ['a-', 'curl ', 'mysql ', 'login ', '4111 ', 'A_KEY_'])
+@pytest.mark.parametrize('text', ['docker login -p hunter2 -u me', 'docker login -phunter2 -u me',
+                                  'helm registry login x -u me -p hunter2', 'mount -o username=u,pass=hunter2 //a /b',
+                                  'http://x/?user=a&pass=x', 'DB_PASSWORD_PROD=hunter2', 'TOKEN_GITHUB=abc123',
+                                  'aws configure set aws_secret_access_key abc', 'redis-cli -h x -a hunter2',
+                                  'openssl rsa -in k.pem -passin pass:hunter2', 'curl \\\r\n -u me:pw x',
+                                  'docker exec db mysql -u root -phunter2', 'curl -u me:pw https://x'])
+def test_more_credentials_are_replaced(text):
+    assert filter_sensitive_content(text) == SENSITIVE_PLACEHOLDER
+
+
+@pytest.mark.parametrize('word', ['curl -u =', 'TOKEN_', 'redis-cli ', 'docker login ', 'a-', 'curl ', 'mysql ', 'login ', '4111 ', 'A_KEY_'])
 def test_filter_is_fast_on_long_lines(word):
     started = time.process_time()
     filter_sensitive_content(word * (200_000 // len(word)))
@@ -617,17 +630,24 @@ def test_a_restart_does_not_save_the_same_copy_again(monkeypatch):
     assert saved == []
 
 
+def write_rc(tmp_path, shell):
+    rc = tmp_path / {'bash': '.bashrc', 'zsh': '.zshrc'}[shell]
+    rc.write_text(f'PS1="> "; source {os.path.dirname(os.path.dirname(__file__))}/shell-hook.sh\n'
+                  f'HISTFILE={tmp_path}/.{shell}_history; HISTSIZE=100; SAVEHIST=100\n')
+
+
+def shell_env(tmp_path):
+    return {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'TERM': 'dumb', 'LANG': 'C.UTF-8'}
+
+
 def run_shell(tmp_path, shell, typed):
     """Type lines into an interactive shell that loads shell-hook.sh, with a HOME of its own"""
     import subprocess
     if not shutil.which(shell) or not shutil.which('script'):
         pytest.skip(f'{shell} or script is not installed')
-    rc = tmp_path / {'bash': '.bashrc', 'zsh': '.zshrc'}[shell]
-    rc.write_text(f'PS1="> "; source {os.path.dirname(os.path.dirname(__file__))}/shell-hook.sh\n'
-                  f'HISTFILE={tmp_path}/.{shell}_history; HISTSIZE=100; SAVEHIST=100\n')
-    env = {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'TERM': 'dumb', 'LANG': 'C.UTF-8'}
-    subprocess.run(['script', '-qec', f'{shell} -i', '/dev/null'], input=typed.encode(), env=env, cwd=tmp_path,
-                   capture_output=True, timeout=30)
+    write_rc(tmp_path, shell)
+    subprocess.run(['script', '-qec', f'{shell} -i', '/dev/null'], input=typed.encode(), env=shell_env(tmp_path),
+                   cwd=tmp_path, capture_output=True, timeout=30)
 
 
 @pytest.fixture
@@ -668,6 +688,57 @@ def test_a_damaged_hook_record_does_not_block_the_rest(hooked):
         f.write(b'bash\x001700000000000\0oops\x000\0/tmp\0bad\0bash\x001700000000000\x005\x000\0/tmp\0good\0')
     assert [c['command'] for c in hooked.read_new_commands()] == ['good']
     assert hooked.read_new_commands() == []
+
+
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_shell_hook_saves_a_command_still_running_when_the_terminal_closes(hooked, tmp_path, shell):
+    import signal
+    import subprocess
+    if not shutil.which(shell):
+        pytest.skip(f'{shell} is not installed')
+    write_rc(tmp_path, shell)
+    main, terminal = os.openpty()
+    process = subprocess.Popen([shell, '-i'], stdin=terminal, stdout=terminal, stderr=terminal, cwd=tmp_path,
+                               env=shell_env(tmp_path), start_new_session=True)
+    os.write(main, b'sleep 0.1\nsleep 20\n')
+    deadline = time.monotonic() + 10
+    children = f'/proc/{process.pid}/task/{process.pid}/children'
+    while time.monotonic() < deadline:
+        with open(children) as f:
+            running = [open(f'/proc/{pid}/cmdline').read() for pid in f.read().split() if os.path.exists(f'/proc/{pid}')]
+        if any('20' in command for command in running):
+            break
+        time.sleep(0.05)
+    os.killpg(process.pid, signal.SIGHUP)
+    for pid in open(children).read().split():
+        os.kill(int(pid), signal.SIGHUP)
+    process.wait(timeout=10)
+    os.close(main)
+    os.close(terminal)
+
+    assert [(c['command'], c['exit_code']) for c in hooked.read_new_commands()] == [('sleep 0.1', 0), ('sleep 20', None)]
+
+
+def test_shell_hook_writes_nothing_once_capture_was_killed(hooked, tmp_path):
+    import subprocess
+    gone = subprocess.Popen(['true'])
+    gone.wait()
+    with open(os.path.join(hooked.hook_dir, 'on'), 'w') as on:
+        on.write(f'{gone.pid}\n')  # Left behind by a killed capture
+    run_shell(tmp_path, 'bash', 'echo unseen\nexit\n')
+    assert os.listdir(hooked.hook_dir) == ['on']
+
+
+def test_commands_before_a_later_run_of_the_same_one_are_kept(tmp_path):
+    command_logger = CommandLogger()
+    command_logger.bash_history_file = str(tmp_path / 'bash')
+    command_logger.zsh_history_file = str(tmp_path / 'none')
+    history = tmp_path / 'bash'
+    history.write_text('make\npwd\nls\n')
+    command_logger._start_at_end(str(history))
+    # erasedups and history -w: the earlier ls is gone
+    history.write_text('make\npwd\ncd project\nrm -rf build\nls\n')
+    assert [c['command'] for c in command_logger.read_new_commands()] == ['cd project', 'rm -rf build', 'ls']
 
 
 def test_shell_hook_writes_nothing_while_paused_or_off(hooked, tmp_path):

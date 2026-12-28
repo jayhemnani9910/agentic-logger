@@ -99,13 +99,18 @@ class CommandLogger:
     @staticmethod
     def _find_place(data: bytes, tail: bytes) -> Optional[int]:
         """Where the lines after tail start in a rewritten history file"""
+        found = data.rfind(tail)
+        if found >= 0:
+            return found + len(tail)
+
         # The last line alone is enough when lines before it were removed as duplicates
-        last_line = b'\n' + tail.rstrip(b'\n').rsplit(b'\n', 1)[-1] + b'\n'
-        for known in (tail, last_line):
-            found = data.rfind(known)
-            if found >= 0:
-                return found + len(known)
-        return None
+        *_, line_before, last_line = [b''] + [b'\n' + line + b'\n' for line in tail.rstrip(b'\n').split(b'\n')]
+        found = data.rfind(last_line)
+        if found < 0:
+            return None
+        # That may be a later run of the same command: then new lines sit between it and the line before
+        before = data.rfind(line_before) + len(line_before) if line_before and line_before in data else None
+        return before if before is not None and before <= found else found + len(last_line)
 
     def _start_at_end(self, path: str):
         with open(path, 'rb') as f:
@@ -152,7 +157,7 @@ class CommandLogger:
                         'shell': shell,
                         'timestamp': _utc_from_epoch(start[:-3]),
                         'duration': int(duration),
-                        'exit_code': int(exit_code),
+                        'exit_code': int(exit_code) if exit_code else None,
                         'cwd': cwd[:500],
                     })
                 except (ValueError, OverflowError, OSError):
@@ -262,7 +267,8 @@ class CommandLogger:
         # The hook writes only while this file exists
         os.makedirs(self.hook_dir, mode=0o700, exist_ok=True)
         os.chmod(self.hook_dir, 0o700)
-        open(os.path.join(self.hook_dir, 'on'), 'w').close()
+        with open(os.path.join(self.hook_dir, 'on'), 'w') as on:
+            on.write(f'{os.getpid()}\n')
         for path, _ in self._history_files():
             self._start_at_end(path)
         self.active_history = self._get_active_shell_history()

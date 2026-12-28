@@ -3,6 +3,7 @@
 An agent such as Claude Code can look up "the command I used to fix this last week" by itself. This is off until you add it:
 
 ```bash
+/path/to/agentic-logger/mcp.sh --install   # once, so the agent does not wait for it
 claude mcp add agentic-logger -- /path/to/agentic-logger/mcp.sh
 ```
 

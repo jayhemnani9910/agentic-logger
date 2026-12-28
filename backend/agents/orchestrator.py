@@ -235,7 +235,7 @@ class EventOrchestrator:
         return len(ids)
 
     def queue_missing_summaries(self, limit: int = 20) -> int:
-        """Queue the newest copies without a summary, saved while Ollama was off or the model was missing"""
+        """Queue copies of the last month without a summary, saved while Ollama was off or the model was missing"""
         if not self.analysis_queue.empty() or not self.llm_processor.available:
             return 0
         with self.app.app_context():
@@ -243,6 +243,7 @@ class EventOrchestrator:
                 or_(ClipboardEvent.processed_summary.is_(None), ClipboardEvent.processed_summary == ''),
                 ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
                 ClipboardEvent.id.notin_(self.summaries_retried),
+                ClipboardEvent.timestamp >= datetime.utcnow() - timedelta(days=30),
             ).order_by(ClipboardEvent.id.desc()).limit(limit)]
         self.summaries_retried.update(ids)
         for event_id in ids:

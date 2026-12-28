@@ -18,18 +18,27 @@ fi
 
 echo "✅ Docker found"
 
-# Folders shared with the containers. Made here, because Docker would make them owned by root
-mkdir -p logs backend/logs "$HOME/.local/share/agentic_logger/images"
-
-echo "✅ Directories created"
+# With sudo, files still belong to the person who ran it, and in their home
+AS_USER=()
+if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ]; then
+    AS_USER=(sudo -u "$SUDO_USER")
+    HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+    export HOME
+fi
 
 # Copy env file if not exists
 if [ ! -f .env ]; then
     echo "⚠️  .env not found, creating it from .env.example..."
-    cp .env.example .env
+    "${AS_USER[@]}" cp .env.example .env
 fi
 
 echo "✅ Environment configured"
+
+# Folders shared with the containers. Made here, because Docker would make them owned by root
+IMAGES=$(./image-folder.sh)
+"${AS_USER[@]}" mkdir -p logs backend/logs "$IMAGES"
+
+echo "✅ Directories created"
 
 # Build images
 echo "🔨 Building Docker images..."

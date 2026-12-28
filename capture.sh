@@ -28,6 +28,8 @@ Environment="PATH=$PATH"
 # The database may still be starting after a reboot
 Restart=on-failure
 RestartSec=30
+# Another capture is running already
+RestartPreventExitStatus=75
 
 [Install]
 WantedBy=graphical-session.target

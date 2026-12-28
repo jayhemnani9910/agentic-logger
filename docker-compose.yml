@@ -36,7 +36,11 @@ services:
       - ./logs:/app/logs
       - huggingface_cache:/cache/huggingface
       # Copied images, saved by ./capture.sh, so the dashboard can show them
-      - ${IMAGE_DIR:-~/.local/share/agentic_logger/images}:/images
+      - type: bind
+        source: ${IMAGE_DIR:-~/.local/share/agentic_logger/images}
+        target: /images
+        bind:
+          create_host_path: false  # Docker would make it owned by root; ./setup.sh makes it
     networks:
       - agentic-network
     healthcheck:

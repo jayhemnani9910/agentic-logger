@@ -15,6 +15,9 @@ from urllib.parse import quote
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
+# Exit status the autostart service does not restart after, see capture.sh
+ALREADY_RUNNING = 75
+
 # Add backend to path
 sys.path.append(os.path.join(ROOT, 'backend'))
 
@@ -110,12 +113,13 @@ def main():
     lock = take_capture_lock()  # Held until this process ends
     if not lock:
         print("❌ Capture is already running")
-        sys.exit(1)
+        sys.exit(ALREADY_RUNNING)
 
-    # systemd and kill send SIGTERM; stop the same way as with Ctrl+C
+    # systemd and kill send SIGTERM, a closed terminal SIGHUP; stop the same way as with Ctrl+C
     def on_terminate(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, on_terminate)
+    signal.signal(signal.SIGHUP, on_terminate)
 
     orchestrator = EventOrchestrator(create_db_app(postgres_url), db)
     print(f"📋 Clipboard platform: {orchestrator.clipboard_watcher.platform}")

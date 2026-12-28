@@ -10,8 +10,9 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
 
     # $1 shell, $2 start in ms, $3 exit code, $4 command
     __agl_write() {
-        local now=${EPOCHREALTIME/[^0-9]/}
-        [[ -e $__agl_dir/shell/on && ! -e $__agl_dir/paused ]] || return 0
+        local now=${EPOCHREALTIME/[^0-9]/} capture
+        # The file holds the process id of the capture, which may have been killed without removing it
+        read -r capture < "$__agl_dir/shell/on" && kill -0 "$capture" && [[ ! -e $__agl_dir/paused ]] || return 0
         : > "$__agl_dir/shell/$1.hook"
         # The capture process made the folder private; one file per shell, so writes never mix
         printf '%s\0' "$1" "$2" "$((${now:0:13} - $2))" "$3" "$__agl_pwd" "$4" >> "$__agl_dir/shell/$1-$$.commands"
@@ -33,7 +34,13 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
             __agl_pwd=$PWD
             return $code
         }
+        # A command still running when the terminal closes; its exit code is not known
+        __agl_exit() {
+            [[ -n ${__agl_command-} && $__agl_command != ' '* && $__agl_command != exit ]] && __agl_write zsh "${__agl_start:0:13}" '' "$__agl_command"
+            __agl_command=
+        }
         add-zsh-hook preexec __agl_preexec
+        add-zsh-hook zshexit __agl_exit
         # First, so the exit code is still the command's own
         precmd_functions=(__agl_precmd ${precmd_functions:#__agl_precmd})
     elif [[ -n ${EPOCHREALTIME-} ]]; then
@@ -41,20 +48,26 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         __agl_start=0
         __agl_last=
         PS0='${__agl_pwd:$((__agl_start = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
-        __agl_precmd() {
-            local code=$? entry number command
+        # $1 exit code, empty when the terminal closed while the command ran
+        __agl_save() {
+            local entry number command
             entry=$(HISTTIMEFORMAT='' builtin history 1)
             [[ $entry =~ ^[[:space:]]*([0-9]+)[*[:space:]][[:space:]](.*)$ ]] && number=${BASH_REMATCH[1]} || number=0
             command=${BASH_REMATCH[2]-}
             # The same number means nothing was added: an empty line, or a command history leaves out
-            if [[ $__agl_start != 0 && $number != "$__agl_last" && $command != ' '* ]]; then
-                __agl_write bash "${__agl_start:0:13}" $code "$command"
+            if [[ $__agl_start != 0 && $number != "$__agl_last" && $command != ' '* && $1$command != exit ]]; then
+                __agl_write bash "${__agl_start:0:13}" "$1" "$command"
             fi
             __agl_last=$number
             __agl_start=0
             __agl_pwd=$PWD
+        }
+        __agl_precmd() {
+            local code=$?
+            __agl_save $code
             return $code
         }
+        [[ -n $(trap -p EXIT) ]] || trap '__agl_save ""' EXIT
         PROMPT_COMMAND="__agl_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
     fi
 fi

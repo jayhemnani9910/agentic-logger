@@ -10,11 +10,12 @@ from models_extended import ClipboardEvent, DeletedImage
 
 def remove_deleted_images():
     """Remove queued image files that no event uses, only inside IMAGE_DIR. Needs an app context."""
-    image_dir = os.path.realpath(ocr_agent.IMAGE_DIR)
     for deleted in DeletedImage.query.all():
-        path = os.path.realpath(deleted.path)
-        still_used = ClipboardEvent.query.filter_by(image_path=deleted.path).first()
-        if not still_used and path.startswith(image_dir + os.sep) and os.path.exists(path):
+        # Only the file name: after a restore on another machine the saved folder is not the one used here
+        name = os.path.basename(deleted.path)
+        path = os.path.join(ocr_agent.IMAGE_DIR, name)
+        still_used = ClipboardEvent.query.filter(ClipboardEvent.image_path.endswith(name, autoescape=True)).first()
+        if not still_used and os.path.isfile(path):
             os.remove(path)
         db.session.delete(deleted)
     db.session.commit()

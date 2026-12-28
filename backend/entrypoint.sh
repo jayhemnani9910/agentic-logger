@@ -6,13 +6,13 @@ set -e
 if [ "$(id -u)" = 0 ]; then
     uid=$(stat -c %u /app)
     gid=$(stat -c %g /app)
-    # Not a mounted folder, or one owned by root
-    [ "$uid" = 0 ] && uid=1000 gid=1000
+    # With rootless Docker the owner shows up as root here, and root here is only that person outside
+    [ "$uid" = 0 ] && exec "$@"
 
     # Older versions ran as root and left these root-owned
     for folder in /app/logs "$HF_HOME" "$IMAGE_DIR"; do
         mkdir -p "$folder"
-        find "$folder" \! -user "$uid" -exec chown -h "$uid:$gid" {} +
+        find "$folder" \! -user "$uid" -exec chown -h "$uid:$gid" {} + || echo "Could not take over $folder"
     done
 
     export HOME=/tmp
