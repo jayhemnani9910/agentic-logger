@@ -24,6 +24,7 @@ class ActivityWatcher:
         self.on_change_callback = on_change_callback
         self.check_interval = check_interval
         self.running = False
+        self._stop_event = threading.Event()
         self.thread = None
         self.last_window = None
         self.last_app = None
@@ -124,21 +125,20 @@ class ActivityWatcher:
         
         # Check if changed
         if (current_window != self.last_window or current_app != self.last_app):
-            self.last_window = current_window
-            self.last_app = current_app
-            
             if self.on_change_callback:
                 self.on_change_callback(window_info)
+            # Only after the callback succeeded, so a failed save is retried on the next check
+            self.last_window = current_window
+            self.last_app = current_app
     
     def _watch_loop(self):
         """Main watch loop"""
         while self.running:
             try:
                 self._check_activity()
-                time.sleep(self.check_interval)
             except Exception as e:
                 print(f"Error in activity watch loop: {e}")
-                time.sleep(self.check_interval)
+            self._stop_event.wait(self.check_interval)
     
     def start(self):
         """Start watching activity"""
@@ -148,10 +148,13 @@ class ActivityWatcher:
         if self._get_active_window() is None:
             if self._is_gnome_wayland():
                 print("Warning: activity tracking needs the 'Window Calls' GNOME extension. No window data will be saved.")
+            elif os.environ.get('XDG_SESSION_TYPE') == 'wayland':
+                print("Warning: window tracking on Wayland works on GNOME only. No window data will be saved.")
             else:
                 print("Warning: cannot read the active window (is xdotool installed?). No window data will be saved.")
 
         self.running = True
+        self._stop_event.clear()
         self.thread = threading.Thread(target=self._watch_loop, daemon=True)
         self.thread.start()
         print(f"Activity watcher started (check interval: {self.check_interval}s)")
@@ -159,6 +162,7 @@ class ActivityWatcher:
     def stop(self):
         """Stop watching activity"""
         self.running = False
+        self._stop_event.set()
         if self.thread:
             self.thread.join(timeout=5)
         print("Activity watcher stopped")

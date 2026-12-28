@@ -47,6 +47,7 @@ class ClipboardWatcher:
         self.failed_hash = ""
         self.failures = 0
         self.running = False
+        self._stop_event = threading.Event()
         self.thread = None
         self.check_interval = check_interval
         self.platform = self._detect_platform()
@@ -191,10 +192,9 @@ class ClipboardWatcher:
         while self.running:
             try:
                 self._check_clipboard()
-                time.sleep(self.check_interval)
             except Exception as e:
                 print(f"Error in clipboard watch loop: {e}")
-                time.sleep(self.check_interval)
+            self._stop_event.wait(self.check_interval)
     
     def start(self):
         """Start watching clipboard"""
@@ -207,6 +207,7 @@ class ClipboardWatcher:
         
         self._skip_current_copy()
         self.running = True
+        self._stop_event.clear()
         self.thread = threading.Thread(target=self._watch_loop, daemon=True)
         self.thread.start()
         print(f"Clipboard watcher started (platform: {self.platform})")
@@ -214,6 +215,7 @@ class ClipboardWatcher:
     def stop(self):
         """Stop watching clipboard"""
         self.running = False
+        self._stop_event.set()
         if self.thread:
             self.thread.join(timeout=5)
         if self.xclip_process:

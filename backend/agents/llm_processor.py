@@ -3,6 +3,7 @@ LLM Processing Agent - Process clipboard content with local LLM
 """
 import json
 import os
+import re
 import threading
 import time
 import requests
@@ -86,14 +87,16 @@ class LLMProcessor:
         if not self.available:
             return None
         
-        prompt = f"""Summarize the following text in {max_length} characters or less:
+        prompt = f"""Summarize the following text in one short sentence, {max_length} characters or less.
+Reply with the summary only:
 
 {content[:2000]}
 
 Summary:"""
         
         result = self._call_ollama(prompt, temperature=0.5)
-        return result[:max_length] if result else None
+        # Small models like to add how long the summary is
+        return re.sub(r'\s*\(\d+ char\w*\)\s*$', '', result)[:max_length] if result else None
     
     def generate_embedding(self, text: str) -> Optional[list]:
         """Generate the vector embedding of a text for semantic search"""
