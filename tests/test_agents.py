@@ -969,3 +969,45 @@ def test_wayland_copy_without_text_is_not_saved_as_text(monkeypatch):
     watcher.platform = 'wl-clipboard'
     monkeypatch.setattr(clipboard_watcher.subprocess, 'run', lambda *a, **k: pytest.fail('read the copy'))
     assert watcher._read_clipboard(['image/jpeg']) is None
+
+
+def test_image_whose_event_was_never_saved_is_removed(app, orchestrator, tmp_path, monkeypatch):
+    from agents import ocr_agent
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    image = tmp_path / 'orphan.png'
+    image.write_bytes(b'png')
+    monkeypatch.setattr(orchestrator.ocr_agent, 'process_clipboard_image',
+                        lambda data: {'success': True, 'extracted_text': 'x', 'image_path': str(image)})
+    monkeypatch.setattr(orchestrator, '_emit', lambda *a: None)
+    commit = orchestrator.db.session.commit
+    monkeypatch.setattr(orchestrator.db.session, 'commit', lambda: (_ for _ in ()).throw(OSError('database is away')))
+    with pytest.raises(OSError):
+        orchestrator._process_image_event(b'png')
+    monkeypatch.setattr(orchestrator.db.session, 'commit', commit)
+    assert image.exists()
+    orchestrator.remove_deleted_images()
+    assert not image.exists() and not orchestrator.unsaved_images
+
+
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_shell_hook_is_not_fooled_by_a_reused_process_id(hooked, tmp_path, shell):
+    with open(os.path.join(hooked.hook_dir, 'on'), 'w') as on:
+        on.write(f'{os.getpid()} 1\n')  # Alive, but not the capture that wrote the file
+    run_shell(tmp_path, shell, 'echo unseen\nexit\n')
+    assert os.listdir(hooked.hook_dir) == ['on']
+
+
+def test_captured_text_is_not_printed(app, orchestrator, capsys):
+    from datetime import datetime
+    from extensions import db
+    from models_extended import ActivityEvent, CommandEvent
+
+    now = datetime.utcnow()
+    orchestrator._on_command_event({'command': 'ls printedword', 'timestamp': now})
+    orchestrator._on_activity_event({'window_title': 'printedword', 'application': 'printedword', 'timestamp': now})
+    assert 'printedword' not in capsys.readouterr().out
+    with app.app_context():
+        CommandEvent.query.filter_by(command='ls printedword').delete()
+        ActivityEvent.query.filter_by(window_title='printedword').delete()
+        db.session.commit()

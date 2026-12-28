@@ -90,6 +90,11 @@ def scrub(apply: bool = False) -> dict:
         db.session.rollback()
         return found
 
+    db.session.flush()
+    # Analysis may have added a summary since the rows were read; from here on it finds the text changed
+    ClipboardEvent.query.filter(ClipboardEvent.raw_content == SENSITIVE_PLACEHOLDER).filter(
+        db.or_(ClipboardEvent.processed_summary.isnot(None), ClipboardEvent.tags.isnot(None))).update(
+        {'processed_summary': None, 'tags': None, 'embedding': db.null()}, synchronize_session=False)
     # Images are queued in the same commit, so an interrupted run still removes them later
     db.session.commit()
     remove_deleted_images()

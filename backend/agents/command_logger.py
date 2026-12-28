@@ -40,6 +40,15 @@ def _utc_from_epoch(seconds: str) -> datetime:
         return datetime.utcnow()
 
 
+def _started() -> str:
+    """When this process started, as in /proc: tells it from a later one with the same id. Empty without /proc"""
+    try:
+        with open('/proc/self/stat') as stat:
+            return stat.read().rpartition(')')[2].split()[19]
+    except OSError:
+        return ''
+
+
 class CommandLogger:
     """Log shell commands executed"""
 
@@ -268,7 +277,7 @@ class CommandLogger:
         os.makedirs(self.hook_dir, mode=0o700, exist_ok=True)
         os.chmod(self.hook_dir, 0o700)
         with open(os.path.join(self.hook_dir, 'on'), 'w') as on:
-            on.write(f'{os.getpid()}\n')
+            on.write(f'{os.getpid()} {_started()}\n')
         for path, _ in self._history_files():
             self._start_at_end(path)
         self.active_history = self._get_active_shell_history()

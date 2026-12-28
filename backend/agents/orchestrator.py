@@ -78,6 +78,8 @@ class EventOrchestrator:
         self._stop_event = threading.Event()
         # Copies whose summary was tried again in this run, so one that always fails is not retried forever
         self.summaries_retried: set[int] = set()
+        # Image files whose event could not be saved, removed later unless a retry worked
+        self.unsaved_images: set[str] = set()
 
         self.running = False
 
@@ -185,7 +187,10 @@ class EventOrchestrator:
             return
 
         extracted_text = ocr_result.get('extracted_text', '')
-        event = self._clipboard_event(extracted_text, 'image', activity, ocr_result.get('image_path'))
+        image_path = ocr_result.get('image_path')
+        event = self._clipboard_event(extracted_text, 'image', activity, image_path)
+        if image_path:
+            self.unsaved_images.add(image_path)
 
         with self.app.app_context():
             self.db.session.add(event)
@@ -196,6 +201,8 @@ class EventOrchestrator:
                 confidence=ocr_result.get('confidence', 0.0)
             ))
             self.db.session.commit()
+            if image_path:
+                self.unsaved_images.discard(image_path)
             print(f"   Saved image, {len(extracted_text)} chars of OCR text")
             self._emit('clipboard_image', event)
             self.analysis_queue.put(event.id)
@@ -274,8 +281,12 @@ class EventOrchestrator:
         return embedded
 
     def remove_deleted_images(self):
-        """Remove image files of events deleted through the API, which cannot reach this folder"""
+        """Remove image files of events deleted through the API, which cannot reach this folder, or never saved"""
         with self.app.app_context():
+            unsaved = set(self.unsaved_images)
+            self.db.session.add_all(DeletedImage(path=path) for path in unsaved)
+            self.db.session.commit()
+            self.unsaved_images -= unsaved
             images.remove_deleted_images()
 
     def remove_old_events(self, days: int) -> int:
@@ -342,7 +353,8 @@ class EventOrchestrator:
         if self.paused() or is_excluded(activity_data):
             return
         activity_data = filter_window(activity_data) or activity_data
-        print(f"\n🪟 Activity: {activity_data['application']}")
+        # Not which one: the terminal or the system log would keep it after a delete
+        print("\n🪟 Window")
 
         with self.app.app_context():
             event = ActivityEvent(
@@ -362,7 +374,7 @@ class EventOrchestrator:
         if self.paused():
             return
         command = filter_sensitive_content(command_data['command'])
-        print(f"\n💻 Command: {command[:100]}")
+        print("\n💻 Command")
 
         with self.app.app_context():
             event = CommandEvent(

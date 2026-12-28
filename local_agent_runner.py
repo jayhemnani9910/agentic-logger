@@ -54,6 +54,7 @@ def create_db_app(postgres_url: str) -> Flask:
     app = Flask(__name__)
     app.config['SQLALCHEMY_DATABASE_URI'] = postgres_url
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'hide_parameters': True}  # An error message would quote the history
     db.init_app(app)
 
     with app.app_context():
@@ -140,6 +141,9 @@ def main():
 
     # systemd and kill send SIGTERM, a closed terminal SIGHUP; stop the same way as with Ctrl+C
     def on_terminate(*_):
+        # A closed terminal can send two signals; the second one must not cut the stop short
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, on_terminate)
     signal.signal(signal.SIGHUP, on_terminate)

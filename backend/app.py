@@ -2,7 +2,7 @@
 Main Flask Application Factory
 """
 import os
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 
 from extensions import db
@@ -29,7 +29,15 @@ def create_app(config_name='production'):
     
     # Initialize extensions
     db.init_app(app)
-    CORS(app, origins=env_list('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000'))
+    origins = env_list('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')
+    CORS(app, origins=origins)
+
+    @app.before_request
+    def refuse_changes_from_other_sites():
+        # CORS only hides the answer from another page; a simple POST from it would still run
+        origin = request.headers.get('Origin')
+        if request.method not in ('GET', 'HEAD', 'OPTIONS') and origin and origin not in origins and '*' not in origins:
+            return jsonify({'error': 'This page may not use the API, see CORS_ORIGINS'}), 403
     
     # Setup logging
     setup_logging(app)

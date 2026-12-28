@@ -752,3 +752,39 @@ def test_search_by_meaning_within_hours_when_older_events_match_better(app, clie
             if event_id != holder or model is not CommandEvent:
                 db.session.delete(db.session.get(model, event_id))
         db.session.commit()
+
+
+def test_another_site_cannot_start_anything(client):
+    evil = {'Origin': 'https://evil.example', 'Content-Type': 'text/plain'}
+    assert client.post('/api/processing/batch', headers=evil).status_code == 403
+    assert client.post('/api/processing/batch', headers={'Origin': 'null'}).status_code == 403
+    assert client.delete('/api/clipboard/999999', headers={'Origin': 'http://127.0.0.1:3000'}).status_code == 404
+    assert client.delete('/api/clipboard/999999').status_code == 404
+
+
+def test_scrub_clears_a_summary_written_while_it_ran(app, monkeypatch):
+    import scrub
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        event = ClipboardEvent(raw_content='password=hunter2')
+        db.session.add(event)
+        db.session.commit()
+        original = scrub._scrub_clipboard
+
+        def scrub_during_analysis(row):
+            changed = original(row)
+            if row.id == event.id:
+                # What the analysis thread does, seen by the database but not by this session
+                db.session.flush()
+                db.session.connection().execute(db.text(
+                    "UPDATE clipboard_events SET processed_summary = 'about hunter2', tags = 'hunter2' WHERE id = :id"), {'id': row.id})
+            return changed
+
+        monkeypatch.setattr(scrub, '_scrub_clipboard', scrub_during_analysis)
+        scrub.scrub(apply=True)
+        db.session.expire_all()
+        assert (event.raw_content, event.processed_summary, event.tags) == ('[SENSITIVE_CONTENT_FILTERED]', None, None)
+        db.session.delete(event)
+        db.session.commit()

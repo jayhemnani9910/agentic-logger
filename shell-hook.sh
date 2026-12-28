@@ -11,9 +11,12 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
     # Whether capture runs and is not paused; tells it that this shell, $1, has the hook, so it leaves the
     # history alone. Also called when there is nothing to save: history may hold what must not be saved
     __agl_on() {
-        local capture
-        # The file holds the process id of the capture, which may have been killed without removing it
-        read -r capture < "$__agl_dir/shell/on" && kill -0 "$capture" && [[ ! -e $__agl_dir/paused ]] \
+        local capture started stat
+        # The file holds the process id of the capture, which may have been killed without removing it, and when it
+        # started, because another program may have that id by now
+        read -r capture started < "$__agl_dir/shell/on" && kill -0 "$capture" && [[ ! -e $__agl_dir/paused ]] \
+            && { [[ -z $started ]] || { read -r stat < "/proc/$capture/stat" && stat=${stat##*) } \
+                && [[ ${stat#* * * * * * * * * * * * * * * * * * * } == "$started "* ]]; }; } \
             && : >| "$__agl_dir/shell/$1.hook"
     } 2> /dev/null
 
