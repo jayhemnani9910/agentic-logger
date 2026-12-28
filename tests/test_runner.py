@@ -60,3 +60,15 @@ def test_scripts_can_be_run_after_a_clone():
     for sourced in ('shell-hook.sh', 'sudo-user.sh'):
         modes.pop(sourced)
     assert modes and set(modes.values()) == {'100755'}, modes
+
+
+def test_capture_goes_on_when_its_terminal_is_gone():
+    class Gone:
+        def write(self, text):
+            raise OSError(5, 'Input/output error')
+
+        flush = write
+
+    out = local_agent_runner.Output(Gone())
+    for _ in range(2):
+        print('saved something', file=out, flush=True)

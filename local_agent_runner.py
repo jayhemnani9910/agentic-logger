@@ -90,8 +90,31 @@ def take_capture_lock():
     return lock
 
 
+class Output:
+    """Prints as usual until the terminal is gone, then nowhere: a failed print would stop events from being saved"""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        return self._try('write', text)
+
+    def flush(self):
+        self._try('flush')
+
+    def _try(self, method, *args):
+        try:
+            return getattr(self.stream, method)(*args)
+        except OSError:
+            self.stream = open(os.devnull, 'w')
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 def main():
     """Main entry point"""
+    sys.stdout, sys.stderr = Output(sys.stdout), Output(sys.stderr)
     print("🎯 Local Agent Runner for Agentic Logger")
     print("=" * 50)
 
@@ -116,9 +139,7 @@ def main():
         sys.exit(ALREADY_RUNNING)
 
     # systemd and kill send SIGTERM, a closed terminal SIGHUP; stop the same way as with Ctrl+C
-    def on_terminate(received, _frame):
-        if received == signal.SIGHUP:
-            sys.stdout = sys.stderr = open(os.devnull, 'w')  # The terminal is gone, printing to it fails
+    def on_terminate(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, on_terminate)
     signal.signal(signal.SIGHUP, on_terminate)

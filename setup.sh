@@ -60,7 +60,7 @@ fi
 echo "✅ Services started"
 
 # After an update, a running capture still has the old code
-if [ -f "$HOME/.config/systemd/user/agentic-logger.service" ]; then
+if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/agentic-logger.service" ]; then
     "${AS_USER[@]}" env XDG_RUNTIME_DIR="/run/user/$(id -u "${SUDO_USER:-$USER}")" \
         systemctl --user try-restart agentic-logger.service || true
 fi
