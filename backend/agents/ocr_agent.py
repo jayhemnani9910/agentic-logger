@@ -33,11 +33,28 @@ SENSITIVE_PATTERNS = [
         r"(?!\d{1,6}\b)[^\s=]+)",  # DB_PASSWORD_PROD=, but not TOKEN_LIMIT=4096
         r"\bpass=[^\s=]+",  # mount -o username=me,pass=hunter2
         # -p in small letters: -P is a port, and so is -p 3306:3306. The gap ends where the next command starts
-        r"\b(?:mysql\w*|mariadb|sshpass)\b[^\n;&|]{0,300}\s(?-i:-p)\s*(?!\d+:\d)[^\s-]",
+        r"\b(?:mysql\w*|mariadb|sshpass)\b[^\n;&|]{0,300}\s(?-i:-p)\s*(?!\d+:\d)[^\s<-]",
         r"\b(?:docker|podman|buildah|skopeo|nerdctl|helm|oras|crane|regctl|az|oc|cf|ibmcloud)\b[^\n;&|]{0,100}\slogin\b[^\n;&|]{0,300}"
         r"\s(?-i:-p)[\s=]*[^\s$-]",  # docker login -u me -p hunter2
         r"\bredis-cli\b[^\n;&|]{0,300}\s(?-i:-a)\s*[^\s$-]",
         r"\s-pass(?:in|out)?\s+pass:\S",  # openssl
+        r"\bopenssl\s+(?:enc|aes|des)\S{0,30}\s[^\n;&|]{0,300}(?<=\s)-k\s+[^\s$-]",
+        # The other tools that take a password on the command line, each by its own flag
+        r"\b(?:zip|unzip|sqlcmd|bcp)\b[^\n;&|]{0,300}\s(?-i:-P)\s*[^\s$-]",
+        r"\b(?:7z[ar]?\b[^\n;&|]{0,300}\s(?-i:-p)|twine\b[^\n;&|]{0,300}\s(?-i:-p)\s+)[^\s$-]",
+        r"\bldap(?:search|modify|add|delete|passwd|whoami)\b[^\n;&|]{0,300}\s(?-i:-w)\s*[^\s$-]",
+        r"\b(?:smbclient|rpcclient|smbget)\b[^\n;&|]{0,300}\s(?-i:-U)\s*[^\s%]{1,60}%[^\s$]",
+        r"\bhtpasswd\s+-[a-z]{0,8}b[a-z]{0,8}\s",
+        r"\brabbitmqctl\b[^\n;&|]{0,100}\s(?:add_user|change_password)\s+\S{1,100}\s+[^\s$]",
+        r"\bansible-vault\s+encrypt_string\s+[^\s$]",
+        r"\bnmcli\b[^\n;&|]{0,300}\s(?:password|\S{0,60}\.psk)\s+[^\s$]",
+        r"\bwpa_passphrase\s+\S{1,60}\s+[^\s$]",
+        r"\bnet\s+user\s+\S{1,60}\s+[^\s/*]\S{0,100}\s+/add\b",
+        r"\becho\s[^\n|]{0,300}\|\s*(?:sudo\s+(?:-\S{1,20}\s+){0,5}(?-i:-S)\b|(?:sudo\s+)?chpasswd\b)",
+        r":_(?:authToken|auth|password)\s+[^\s$]",  # npm config set
+        r"<(?:password|passwd|secret|token|api[_-]?key)>[^\s<$]",  # XML, but not <password> in a usage text
+        r"\b(?:contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|hasło)\s*[:=]\s*\S",
+        r"\bpass(?:word|code|phrase)\s+is\s*:?\s*(?=\S{0,60}\d)\S{4,}",  # is hunter2, but not is required
         r"\baws\s+configure\s+set\s+\S{0,60}(?:secret|token|key)\S{0,60}\s+[^\s$]",
         r"\bbearer\s+[a-z0-9._~+/-]{10,}",
         r"\bauthorization[\"']?\s*[:=]\s*[\"']?(?:basic|token|digest|apikey)\s+\S+",
@@ -47,6 +64,12 @@ SENSITIVE_PATTERNS = [
         # Stripe, Slack, GitLab, Google, npm, Hugging Face, SendGrid, PyPI
         r"\b([sr]k_(?:live|test)_[a-z0-9]{16,}|xox[a-z]-[a-z0-9-]{10,}|glpat-[a-z0-9_-]{16,}|AIza[a-z0-9_-]{35}"
         r"|npm_[a-z0-9]{36}|(?-i:hf_[a-zA-Z0-9]{30,})|(?-i:SG\.[\w-]{16,}\.[\w-]{16,})|pypi-[a-z0-9_-]{50,})",
+        # age, DigitalOcean, webhook signing keys, Shopify, Telegram bots
+        r"\b(AGE-SECRET-KEY-1[a-z0-9]{50,}|do[opr]_v1_[a-f0-9]{64}|whsec_[a-z0-9+/]{20,}|shp(?:at|ca|pa|ss)_[a-f0-9]{32}"
+        r"|\d{8,10}:AA[a-z0-9_-]{33})",
+        # Links that are a key by themselves: chat webhooks and signed storage links
+        r"\bhooks\.slack\.com/(?:services|workflows)/T\w+/|\bdiscord(?:app)?\.com/api/webhooks/\d+/",
+        r"[?&](?:sig|signature|x-amz-signature)=[a-z0-9%+/_-]{20,}",
         r"\beyJ[a-z0-9_-]{8,}\.eyJ[a-z0-9_-]{8,}\.",  # JSON web token
         r"\b[a-z][a-z0-9+.-]{0,30}://[^\s:/@]*:[^\s/@]+@",  # user:password@ in a URL
         r"\b(curl|wget)\b.{0,300}\s(-u|--user)[\s=]{0,5}[^\s:]{0,200}:\S+",  # curl -u user:password, not docker -u 1000:1000

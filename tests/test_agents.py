@@ -57,6 +57,11 @@ def test_credentials_are_filtered(text):
                                   'order 4111 1111 1111 1112', '1700000000000000', 'TOKEN_LIMIT=4096',
                                   'mysql -h db -P 3306 -u me', 'docker run -d --name mysql -p 3306:3306 mysql:8',
                                   'sudo apt install mysql-server && mkdir -p /var/lib/x', 'cd login && mkdir -p src/x',
+                                  'unzip -p a.zip', '7z x a.7z -oout', '7z x a.7z -p', 'ldapsearch -x -W -b dc=x',
+                                  'smbclient -L host -U me', 'net user growth was 5%', 'echo done | sudo tee /x',
+                                  'mysql -p <password> shop', 'mysql -u root -p < dump.sql', 'your password is required', 'password is too short',
+                                  'openssl enc -d -in a -pbkdf2', 'nmcli dev wifi list', 'x?signature=short',
+                                  'zip -r a.zip b && ssh -P', 'sudo -S ls', 'the 7z -p flag asks for it',
                                   'see the login page, then run cp -p a b', 'aws configure set region eu-west-1'])
 def test_ordinary_text_is_kept(text):
     assert filter_sensitive_content(text) == text
@@ -69,12 +74,25 @@ def test_ordinary_text_is_kept(text):
                                   'openssl rsa -in k.pem -passin pass:hunter2', 'curl \\\r\n -u me:pw x',
                                   'cf login -u me -p hunter2', 'crane auth login ghcr.io -u me -p hunter2',
                                   'docker --config /tmp/c login -u me -p hunter2',
+                                  'openssl enc -aes-256-cbc -k hunter2', 'unzip -P hunter2 a.zip', 'zip -P hunter2 a.zip b',
+                                  '7z x -phunter2 a.7z', 'twine upload -u me -p hunter2 dist/*',
+                                  'ldapsearch -D cn=me -w hunter2', 'sqlcmd -S db -U sa -P hunter2',
+                                  'smbclient //host/share -U me%hunter2', 'htpasswd -b users me hunter2',
+                                  'rabbitmqctl add_user me hunter2', 'ansible-vault encrypt_string hunter2 --name x',
+                                  'nmcli dev wifi connect home password hunter2', 'wpa_passphrase home hunter22',
+                                  'net user me hunter2 /add', 'echo hunter2 | sudo -S ls',
+                                  'echo "me:hunter2" | sudo chpasswd', '<password>hunter2</password>',
+                                  'npm config set //registry.npmjs.org/:_authToken abc', 'Passwort: hunter2',
+                                  'contraseña: hunter2', 'the wifi password is hunter2', 'dop_v1_' + '0a' * 32,
+                                  'whsec_' + 'a1B2' * 6, 'AGE-SECRET-KEY-1' + 'Q' * 58, '123456789:AA' + 'x' * 33,
+                                  'https://hooks.slack.com/' + 'services/T0000/B0000/abc',
+                                  'https://x.blob.core.windows.net/c?sv=1&sig=' + 'a1B2' * 6 + '%3D',
                                   'docker exec db mysql -u root -phunter2', 'curl -u me:pw https://x'])
 def test_more_credentials_are_replaced(text):
     assert filter_sensitive_content(text) == SENSITIVE_PLACEHOLDER
 
 
-@pytest.mark.parametrize('word', ['curl -u =', 'TOKEN_', 'redis-cli ', 'docker login ', 'docker ', 'a-', 'curl ', 'mysql ', 'login ', '4111 ', 'A_KEY_'])
+@pytest.mark.parametrize('word', ['curl -u =', 'TOKEN_', 'redis-cli ', 'docker login ', 'docker ', 'a-', 'curl ', 'mysql ', 'login ', 'echo ', 'openssl enc ', 'zip ', 'password is ', '4111 ', 'A_KEY_'])
 def test_filter_is_fast_on_long_lines(word):
     started = time.process_time()
     filter_sensitive_content(word * (200_000 // len(word)))
