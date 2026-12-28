@@ -38,6 +38,6 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
   CMD curl -f http://localhost:8000/health || exit 1
 
 # Give up root, then run gunicorn. Copied out of /app, which a folder of the host replaces
-COPY entrypoint.sh /usr/local/bin/agentic-logger-entrypoint
+COPY --chmod=755 entrypoint.sh /usr/local/bin/agentic-logger-entrypoint
 ENTRYPOINT ["agentic-logger-entrypoint"]
 CMD ["gunicorn", "--workers", "1", "--threads", "4", "--bind", "0.0.0.0:8000", "--timeout", "120", "--chdir", "/app", "app:create_app()"]

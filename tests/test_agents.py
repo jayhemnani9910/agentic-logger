@@ -61,9 +61,9 @@ def test_ordinary_text_is_kept(text):
 
 @pytest.mark.parametrize('word', ['a-', 'curl ', 'mysql ', 'login ', '4111 ', 'A_KEY_'])
 def test_filter_is_fast_on_long_lines(word):
-    started = time.monotonic()
+    started = time.process_time()
     filter_sensitive_content(word * (200_000 // len(word)))
-    assert time.monotonic() - started < 2
+    assert time.process_time() - started < 2
 
 
 @pytest.mark.parametrize('content, expected', [
@@ -657,6 +657,19 @@ def test_shell_hook_saves_exit_code_folder_and_duration(hooked, tmp_path, shell)
     assert hooked.read_new_commands() == []
 
 
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_shell_hook_leaves_out_commands_that_start_with_a_space(hooked, tmp_path, shell):
+    run_shell(tmp_path, shell, 'echo one\n echo secret\necho two\nexit\n')
+    assert [c['command'] for c in hooked.read_new_commands()] == ['echo one', 'echo two']
+
+
+def test_a_damaged_hook_record_does_not_block_the_rest(hooked):
+    with open(os.path.join(hooked.hook_dir, 'bash-1.commands'), 'wb') as f:
+        f.write(b'bash\x001700000000000\0oops\x000\0/tmp\0bad\0bash\x001700000000000\x005\x000\0/tmp\0good\0')
+    assert [c['command'] for c in hooked.read_new_commands()] == ['good']
+    assert hooked.read_new_commands() == []
+
+
 def test_shell_hook_writes_nothing_while_paused_or_off(hooked, tmp_path):
     paused = tmp_path / '.local/share/agentic_logger/paused'
     paused.touch()
@@ -689,6 +702,7 @@ def test_nothing_is_saved_from_excluded_windows(app, orchestrator, monkeypatch):
               'timestamp': datetime.utcnow()}
     monkeypatch.setattr(orchestrator.activity_watcher, 'get_current', lambda: window)
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'from a private window'})
+    monkeypatch.setattr(orchestrator.ocr_agent, 'process_clipboard_image', lambda image: pytest.fail('image was read'))
     orchestrator._on_clipboard_event({'type': 'image', 'content': b'png'})
     orchestrator._on_activity_event(window)
 

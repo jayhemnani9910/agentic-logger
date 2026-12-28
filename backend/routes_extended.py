@@ -25,14 +25,14 @@ try:
     )
     from models import db
     from extensions import utc_iso
-    from request_args import MAX_HOURS, error_status, json_object, query_number, text, whole
+    from request_args import MAX_HOURS, error_status, json_object, query_number, text, texts, whole
 except ImportError:
     from .models_extended import (
         ClipboardEvent, ActivityEvent, CommandEvent, OCRResult, DeletedImage
     )
     from .models import db
     from .extensions import utc_iso
-    from .request_args import MAX_HOURS, error_status, json_object, query_number, text, whole
+    from .request_args import MAX_HOURS, error_status, json_object, query_number, text, texts, whole
 
 
 def _matches_all_words(columns, query_text):
@@ -407,7 +407,7 @@ def register_extended_routes(app):
         try:
             data = json_object()
             query_text = text(data.get('query'))
-            event_types = data.get('types', ['clipboard', 'activity', 'commands'])  # Which tables to search
+            event_types = [kind.name for kind in KINDS] if data.get('types') is None else texts(data['types'])
             limit = whole(data.get('limit'), 50)
             hours = whole(data.get('hours'), 0, high=MAX_HOURS)  # All time unless given
             

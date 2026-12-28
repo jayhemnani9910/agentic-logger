@@ -55,3 +55,17 @@ jobs:
         run: npm ci
       - name: Build and lint
         run: CI=true npm run build
+
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install as the README says
+        run: ./setup.sh
+      - name: The API runs without root
+        run: test "$(docker compose exec -T backend stat -c %u /proc/1)" != 0
+      - name: Back up and restore
+        run: |
+          ./backup.sh history.tar.gz
+          echo yes | ./backup.sh restore history.tar.gz
+          curl -sf --retry 20 --retry-delay 2 --retry-all-errors http://localhost:8000/api/stats

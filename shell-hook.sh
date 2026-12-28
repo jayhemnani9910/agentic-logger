@@ -31,6 +31,7 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
             [[ -n ${__agl_command-} && $__agl_command != ' '* ]] && __agl_write zsh "${__agl_start:0:13}" $code "$__agl_command"
             __agl_command=
             __agl_pwd=$PWD
+            return $code
         }
         add-zsh-hook preexec __agl_preexec
         # First, so the exit code is still the command's own
@@ -41,12 +42,13 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         __agl_last=
         PS0='${__agl_pwd:$((__agl_start = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
         __agl_precmd() {
-            local code=$? entry number
+            local code=$? entry number command
             entry=$(HISTTIMEFORMAT='' builtin history 1)
             [[ $entry =~ ^[[:space:]]*([0-9]+)[*[:space:]][[:space:]](.*)$ ]] && number=${BASH_REMATCH[1]} || number=0
+            command=${BASH_REMATCH[2]-}
             # The same number means nothing was added: an empty line, or a command history leaves out
-            if [[ $__agl_start != 0 && $number != "$__agl_last" ]]; then
-                __agl_write bash "${__agl_start:0:13}" $code "${BASH_REMATCH[2]}"
+            if [[ $__agl_start != 0 && $number != "$__agl_last" && $command != ' '* ]]; then
+                __agl_write bash "${__agl_start:0:13}" $code "$command"
             fi
             __agl_last=$number
             __agl_start=0

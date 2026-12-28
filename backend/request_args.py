@@ -37,6 +37,15 @@ def text(value) -> str:
     return (value or '').replace('\x00', '').strip()
 
 
+def texts(value) -> list:
+    """A list of texts, also from one text on its own; anything else is a 400"""
+    if isinstance(value, str):
+        value = [value]
+    if value is not None and not isinstance(value, list):
+        abort(400, 'Expected a list of texts')
+    return [item for item in map(text, value or []) if item]
+
+
 def error_status(error: Exception) -> int:
     """The status an aborted request asked for, 500 for any other error"""
     return error.code or 500 if isinstance(error, HTTPException) else 500

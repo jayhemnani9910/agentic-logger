@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 
 import pytest
@@ -47,3 +48,14 @@ def test_only_one_capture_runs(monkeypatch, tmp_path):
     again = local_agent_runner.take_capture_lock()
     assert again
     again.close()
+
+
+def test_scripts_can_be_run_after_a_clone():
+    """git keeps the executable bit apart from the file, and it is easily lost"""
+    root = os.path.join(os.path.dirname(__file__), '..')
+    listed = subprocess.run(['git', 'ls-files', '-s', '*.sh'], cwd=root, capture_output=True, text=True)
+    if listed.returncode:
+        pytest.skip('not a git checkout')
+    modes = {line.split()[3]: line.split()[0] for line in listed.stdout.splitlines()}
+    modes.pop('shell-hook.sh')  # Sourced, not run
+    assert modes and set(modes.values()) == {'100755'}, modes

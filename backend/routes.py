@@ -4,7 +4,7 @@ API Routes and Endpoints
 from flask import Blueprint, request, jsonify
 from extensions import db, utc_iso
 from models import Event, AgentSession
-from request_args import MAX_HOURS, error_status, json_object, query_number, text as text_value, whole
+from request_args import MAX_HOURS, error_status, json_object, query_number, text as text_value, texts, whole
 from datetime import datetime, timedelta
 from sqlalchemy import or_, text
 
@@ -32,11 +32,12 @@ def create_event():
     """Create a new event"""
     try:
         data = json_object()
-        if not text_value(data.get('event_type')):
+        event_type = text_value(data.get('event_type'))
+        if not event_type:
             return jsonify({'error': 'event_type is required'}), 400
 
         event = Event(
-            event_type=data['event_type'],
+            event_type=event_type,
             agent_id=data.get('agent_id'),
             task_id=data.get('task_id'),
             message=data.get('message'),
@@ -219,9 +220,7 @@ def keyword_search():
         from models_extended import ClipboardEvent
         
         data = json_object()
-        keywords = data.get('keywords') or []
-        # One word on its own is fine too; walking over its letters would match nearly everything
-        keywords = [keyword for keyword in map(text_value, [keywords] if isinstance(keywords, str) else keywords) if keyword]
+        keywords = texts(data.get('keywords'))
         limit = whole(data.get('limit'), 50)
         
         if not keywords:

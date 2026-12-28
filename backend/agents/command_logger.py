@@ -131,8 +131,9 @@ class CommandLogger:
         """Take the commands shell-hook.sh wrote since the last read"""
         taken = []
         for path in glob.glob(os.path.join(glob.escape(self.hook_dir), '*.commands')):
-            os.replace(path, f'{path}.taken')
-            taken.append(f'{path}.taken')
+            # A name of its own, so it never replaces one a stopped run left behind
+            taken.append(f'{path}.{time.time_ns()}.taken')
+            os.replace(path, taken[-1])
         if taken:
             time.sleep(0.05)  # A shell that opened its file just before the rename is still writing to it
 
@@ -143,7 +144,9 @@ class CommandLogger:
                 fields = f.read().decode('utf-8', errors='replace').split('\0')[:-1]
             for i in range(0, len(fields) - HOOK_FIELDS + 1, HOOK_FIELDS):
                 shell, start, duration, exit_code, cwd, command = fields[i:i + HOOK_FIELDS]
-                if command.strip():
+                if not command.strip():
+                    continue
+                try:
                     commands.append({
                         'command': command.strip(),
                         'shell': shell,
@@ -152,6 +155,8 @@ class CommandLogger:
                         'exit_code': int(exit_code),
                         'cwd': cwd[:500],
                     })
+                except (ValueError, OverflowError, OSError):
+                    print('Skipped a damaged record from shell-hook.sh')
             os.remove(path)
         return sorted(commands, key=lambda command: command['timestamp'])
 

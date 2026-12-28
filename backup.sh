@@ -27,6 +27,8 @@ if [ "$1" = restore ]; then
     # All or nothing: a failed restore leaves the history as it was
     docker compose exec -T postgres pg_restore -U postgres -d agentic_logger --clean --if-exists \
         --no-owner --single-transaction < "$WORK/history.dump"
+    # A backup from an older version lacks newer columns; the API adds them when it starts
+    docker compose restart backend
     mkdir -p "$IMAGES"
     [ ! -d "$WORK/images" ] || cp -r "$WORK/images/." "$IMAGES/"
     echo "✅ Restored from $FILE"

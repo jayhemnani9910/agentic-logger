@@ -524,6 +524,9 @@ def test_odd_numbers_in_the_address_are_corrected(client, path):
     ('/api/search', {'query': 'a', 'limit': '5', 'hours': 'x'}, 200), ('/api/search', {'query': 'a', 'limit': -3}, 200),
     ('/api/search/semantic', [], 400), ('/api/search/semantic', {'query': 'a', 'min_similarity': 'x'}, 400),
     ('/api/search/keywords', {'keywords': [1]}, 400), ('/api/search/keywords', {'keywords': 'word'}, 200),
+    ('/api/search/keywords', {'keywords': 123}, 400), ('/api/search/keywords', {'keywords': {'a': 1}}, 400),
+    ('/api/search', {'query': 'a', 'types': 5}, 400), ('/api/search', {'query': 'a', 'types': None}, 200),
+    ('/api/events', {'event_type': 'nul\x00here'}, 201),
     ('/api/events', {}, 400), ('/api/events', [], 400), ('/api/sessions', {}, 400),
 ])
 def test_odd_bodies_get_a_clear_answer(client, path, body, status):
