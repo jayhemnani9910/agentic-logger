@@ -62,7 +62,7 @@ class ClipboardWatcher:
         if os.environ.get('DISPLAY') and shutil.which('xclip'):
             try:
                 result = subprocess.run(['xclip', '-selection', 'clipboard', '-o'],
-                                        capture_output=True, timeout=1, text=True, errors='ignore')
+                                        capture_output=True, timeout=5, text=True, errors='ignore')
                 if 'open display' not in result.stderr:
                     return 'xclip'
             except (subprocess.SubprocessError, OSError):

@@ -140,30 +140,34 @@ def main():
         sys.exit(ALREADY_RUNNING)
 
     # systemd and kill send SIGTERM, a closed terminal SIGHUP; stop the same way as with Ctrl+C
-    def on_terminate(*_):
+    stop_signals = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+    def on_stop(*_):
         # A closed terminal can send two signals; the second one must not cut the stop short
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        for received in stop_signals:
+            signal.signal(received, signal.SIG_IGN)
         raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, on_terminate)
-    signal.signal(signal.SIGHUP, on_terminate)
+    for received in stop_signals:
+        signal.signal(received, on_stop)
 
-    orchestrator = EventOrchestrator(create_db_app(postgres_url), db)
-    print(f"📋 Clipboard platform: {orchestrator.clipboard_watcher.platform}")
-    orchestrator.start()
-
-    print("\n🎯 Local agents are monitoring...")
-    print("🌐 Frontend at http://localhost:3000 will show the data")
-    if orchestrator.paused():
-        print("⏸️  Paused: nothing is saved until ./capture.sh resume")
-    print("\nPress Ctrl+C to stop")
-
+    orchestrator = None
     try:
+        orchestrator = EventOrchestrator(create_db_app(postgres_url), db)
+        print(f"📋 Clipboard platform: {orchestrator.clipboard_watcher.platform}")
+        orchestrator.start()
+
+        print("\n🎯 Local agents are monitoring...")
+        print("🌐 Frontend at http://localhost:3000 will show the data")
+        if orchestrator.paused():
+            print("⏸️  Paused: nothing is saved until ./capture.sh resume")
+        print("\nPress Ctrl+C to stop")
+
         while orchestrator.running:
             time.sleep(1)
     except KeyboardInterrupt:
         print("\n🛑 Stopping agents...")
-        orchestrator.stop()
+        if orchestrator:
+            orchestrator.stop()
 
 
 if __name__ == '__main__':

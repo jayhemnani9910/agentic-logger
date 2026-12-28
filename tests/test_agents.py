@@ -786,6 +786,14 @@ def test_history_does_not_give_away_a_command_typed_with_a_space(hooked, tmp_pat
     assert hooked.read_new_commands() == []
 
 
+def test_exit_codes_with_the_history_line_from_the_readme(hooked, tmp_path):
+    with open(os.path.join(os.path.dirname(__file__), '..', 'README.md')) as readme:
+        history_line = next(line for line in readme if line.startswith('PROMPT_COMMAND='))
+    # Added after the hook, and a second time as if something else had set the prompt
+    run_shell(tmp_path, 'bash', f'{history_line}{history_line}(exit 7)\nexit\n')
+    assert [c['exit_code'] for c in hooked.read_new_commands() if c['command'] == '(exit 7)'] == [7]
+
+
 def test_bash_hook_saves_repeated_commands_when_history_drops_them(hooked, tmp_path):
     run_shell(tmp_path, 'bash', 'HISTCONTROL=erasedups\nset -o noclobber\necho one\necho two\necho one\necho two\nexit\n')
     assert [c['command'] for c in hooked.read_new_commands()][2:] == ['echo one', 'echo two', 'echo one', 'echo two']
@@ -1010,4 +1018,31 @@ def test_captured_text_is_not_printed(app, orchestrator, capsys):
     with app.app_context():
         CommandEvent.query.filter_by(command='ls printedword').delete()
         ActivityEvent.query.filter_by(window_title='printedword').delete()
+        db.session.commit()
+
+
+def test_cleanup_leaves_an_image_alone_while_its_event_is_saved(app, orchestrator, tmp_path, monkeypatch):
+    from agents import ocr_agent
+    from extensions import db
+    from models_extended import DeletedImage
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    image = tmp_path / 'again.png'
+    with app.app_context():
+        db.session.add(DeletedImage(path=str(image)))  # An earlier copy of the same image was deleted
+        db.session.commit()
+
+    def store(data):
+        image.write_bytes(data)
+        # The cleanup thread comes by now; it has to wait
+        assert not orchestrator._image_lock.acquire(blocking=False)
+        return {'success': True, 'extracted_text': 'againword', 'image_path': str(image)}
+
+    monkeypatch.setattr(orchestrator.ocr_agent, 'process_clipboard_image', store)
+    orchestrator._process_image_event(b'png')
+    orchestrator.remove_deleted_images()
+    assert image.exists() and not orchestrator.unsaved_images
+    with app.app_context():
+        from models_extended import ClipboardEvent
+        db.session.delete(ClipboardEvent.query.filter_by(raw_content='againword').one())
         db.session.commit()

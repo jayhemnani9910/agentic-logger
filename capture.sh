@@ -56,7 +56,8 @@ if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed 
         [ -x .venv/bin/python ] || uv venv --python 3.11 .venv
         PIP=(uv pip install --python .venv/bin/python)
     else
-        [ -x .venv/bin/python ] || python3.11 -m venv .venv
+        # Without the venv package this fails but leaves a python behind, so look for pip
+        [ -x .venv/bin/pip ] || python3.11 -m venv .venv
         PIP=(.venv/bin/pip install)
     fi
     "${PIP[@]}" torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
@@ -64,4 +65,5 @@ if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed 
     touch .venv/.installed
 fi
 
-exec .venv/bin/python local_agent_runner.py
+# Unbuffered, so warnings show at once in the system log too
+exec .venv/bin/python -u local_agent_runner.py

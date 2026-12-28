@@ -30,7 +30,7 @@ To update later, run `git pull && ./setup.sh`. The pull alone is not enough: the
 
 ## Start capturing
 
-Capture runs on your machine, outside Docker, so it can see your desktop. Needs [uv](https://docs.astral.sh/uv/) or Python 3.11.
+Capture runs on your machine, outside Docker, so it can see your desktop. Needs [uv](https://docs.astral.sh/uv/) or Python 3.11 with `venv` (on Ubuntu and Debian the package `python3.11-venv`).
 
 ```bash
 ./capture.sh
@@ -72,7 +72,7 @@ Without the hook, exit codes show as unknown.
 Bash writes history only when a shell exits, so commands show up late. To save each command right away, add this to `~/.bashrc`:
 
 ```bash
-PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND%;}; }history -a"
 ```
 
 For zsh, `setopt INC_APPEND_HISTORY` in `~/.zshrc` does the same.
@@ -120,7 +120,7 @@ An agent such as Claude Code can look up past commands by itself over MCP, read-
 
 ## Configuration
 
-Copy `.env.example` to `.env` to change a setting. All are optional.
+Copy `.env.example` to `.env` to change a setting. All are optional. Run `./setup.sh` after a change, and stop and start `./capture.sh` unless it starts by itself at login.
 
 | Variable | Default | Used for |
 |---|---|---|
