@@ -999,6 +999,13 @@ def test_image_whose_event_was_never_saved_is_removed(app, orchestrator, tmp_pat
 
 
 @pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_shell_hook_does_not_slow_the_prompt(hooked, tmp_path, shell):
+    run_shell(tmp_path, shell, 'true\n' * 9 + 'exit\n')
+    durations = sorted(c['duration'] for c in hooked.read_new_commands())
+    assert len(durations) >= 1 and durations[len(durations) // 2] < 100
+
+
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
 def test_shell_hook_is_not_fooled_by_a_reused_process_id(hooked, tmp_path, shell):
     with open(os.path.join(hooked.hook_dir, 'on'), 'w') as on:
         on.write(f'{os.getpid()} 1\n')  # Alive, but not the capture that wrote the file
