@@ -116,7 +116,7 @@ const ActivityDashboard = () => {
     setSearchedFor(query);
     try {
       if (byMeaning) {
-        const { data } = await axios.post(`${apiUrl}/api/search/semantic`, { query, limit: 20, min_similarity: 0.25 });
+        const { data } = await axios.post(`${apiUrl}/api/search/semantic`, { query, limit: 20, min_similarity: 0.2 });
         if (thisSearch !== latestSearch.current) return;
         setSemanticResults(data.results);
       } else {
