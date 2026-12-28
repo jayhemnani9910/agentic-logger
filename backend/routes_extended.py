@@ -21,14 +21,14 @@ from agents import ocr_agent
 
 try:
     from models_extended import (
-        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult, DeletedImage
+        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult, DeletedImage, CaptureStatus
     )
     from models import db
     from extensions import utc_iso
     from request_args import MAX_HOURS, error_status, json_object, query_number, text, texts, whole
 except ImportError:
     from .models_extended import (
-        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult, DeletedImage
+        ClipboardEvent, ActivityEvent, CommandEvent, OCRResult, DeletedImage, CaptureStatus
     )
     from .models import db
     from .extensions import utc_iso
@@ -460,6 +460,24 @@ def register_extended_routes(app):
             after = [item for item in items if _item_time(item) >= at]
             data = sorted(before, key=_item_time)[-limit:] + sorted(after, key=_item_time)[:limit]
             return jsonify({'success': True, 'data': data}), 200
+        except Exception as e:
+            return jsonify({'success': False, 'error': str(e)}), 500
+
+
+    @app.route('/api/capture', methods=['GET'])
+    def get_capture_status():
+        """Whether capture is running, paused or stopped, by what it last said about itself."""
+        try:
+            status = db.session.get(CaptureStatus, 1)
+            state = status.state if status else 'stopped'
+            # It reports every 30 seconds; silence means it was killed or the machine slept
+            if status and datetime.utcnow() - status.seen_at > timedelta(seconds=90):
+                state = 'stopped'
+            return jsonify({
+                'success': True,
+                'state': state,
+                'last_seen': utc_iso(status.seen_at) if status else None
+            }), 200
         except Exception as e:
             return jsonify({'success': False, 'error': str(e)}), 500
 

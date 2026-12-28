@@ -8,12 +8,20 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
     __agl_dir="$HOME/.local/share/agentic_logger"
     __agl_pwd=$PWD
 
+    # Whether capture runs and is not paused; tells it that this shell, $1, has the hook
+    __agl_on() {
+        local capture
+        # The file holds the process id of the capture, which may have been killed without removing it
+        read -r capture < "$__agl_dir/shell/on" && kill -0 "$capture" && [[ ! -e $__agl_dir/paused ]] \
+            && : >| "$__agl_dir/shell/$1.hook"
+    } 2> /dev/null
+
     # $1 shell, $2 start in ms, $3 exit code, $4 command
     __agl_write() {
-        local now=${EPOCHREALTIME/[^0-9]/} capture
-        # The file holds the process id of the capture, which may have been killed without removing it
-        read -r capture < "$__agl_dir/shell/on" && kill -0 "$capture" && [[ ! -e $__agl_dir/paused ]] || return 0
-        : > "$__agl_dir/shell/$1.hook"
+        local now=${EPOCHREALTIME/[^0-9]/}
+        # With noclobber, zsh refuses to append to a file that is not there yet
+        [[ -n ${ZSH_VERSION-} ]] && setopt localoptions clobber
+        __agl_on "$1" || return 0
         # The capture process made the folder private; one file per shell, so writes never mix
         printf '%s\0' "$1" "$2" "$((${now:0:13} - $2))" "$3" "$__agl_pwd" "$4" >> "$__agl_dir/shell/$1-$$.commands"
     } 2> /dev/null
@@ -24,7 +32,7 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         __agl_preexec() {
             __agl_command=$1
             __agl_start=${EPOCHREALTIME/[^0-9]/}
-            [[ -e $__agl_dir/shell/on ]] && : > "$__agl_dir/shell/zsh.hook"
+            __agl_on zsh
             return 0
         }
         __agl_precmd() {
@@ -50,15 +58,14 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         PS0='${__agl_pwd:$((__agl_start = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
         # $1 exit code, empty when the terminal closed while the command ran
         __agl_save() {
-            local entry number command
+            local entry command
             entry=$(HISTTIMEFORMAT='' builtin history 1)
-            [[ $entry =~ ^[[:space:]]*([0-9]+)[*[:space:]][[:space:]](.*)$ ]] && number=${BASH_REMATCH[1]} || number=0
-            command=${BASH_REMATCH[2]-}
-            # The same number means nothing was added: an empty line, or a command history leaves out
-            if [[ $__agl_start != 0 && $number != "$__agl_last" && $command != ' '* && $1$command != exit ]]; then
+            [[ $entry =~ ^[[:space:]]*[0-9]+[*[:space:]][[:space:]](.*)$ ]] && command=${BASH_REMATCH[1]} || command=
+            # The same number and text mean nothing was added: an empty line, or a command history leaves out
+            if [[ $__agl_start != 0 && $entry != "$__agl_last" && $command != ' '* && $1$command != exit ]]; then
                 __agl_write bash "${__agl_start:0:13}" "$1" "$command"
             fi
-            __agl_last=$number
+            __agl_last=$entry
             __agl_start=0
             __agl_pwd=$PWD
         }

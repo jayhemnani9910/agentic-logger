@@ -87,14 +87,16 @@ const CommandOverview = ({ data: { basic, duration } }) => (
       <pre>{basic.command}</pre>
     </div>
     <div className="info-grid">
-      {basic.exit_code == null ? (
+      {basic.exit_code == null && !basic.working_directory ? (
         <Item label="Exit code, folder and duration" wide>
           Not recorded. Shell history does not hold them; load shell-hook.sh to save them (see the README).
         </Item>
       ) : (
         <>
           <Item label="Status">
-            <span className={`status-badge ${basic.success ? 'success' : 'error'}`}>{basic.status} Exit Code: {basic.exit_code}</span>
+            {basic.exit_code == null ? 'Still running when its terminal closed' : (
+              <span className={`status-badge ${basic.success ? 'success' : 'error'}`}>{basic.status} Exit Code: {basic.exit_code}</span>
+            )}
           </Item>
           {duration != null && <Item label="Duration">{formatDuration(duration)}</Item>}
           <Item label="Working Directory" wide>{basic.working_directory || 'N/A'}</Item>

@@ -25,6 +25,17 @@
   color: #2c3e50;
 }
 
+.capture-state {
+  font-size: 13px;
+  color: #666;
+}
+
+.capture-state.paused,
+.capture-state.stopped {
+  color: #c62828;
+  font-weight: 600;
+}
+
 .header-controls {
   display: flex;
   gap: 15px;

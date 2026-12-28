@@ -34,7 +34,7 @@ SENSITIVE_PATTERNS = [
         r"\bpass=[^\s=]+",  # mount -o username=me,pass=hunter2
         # -p in small letters: -P is a port, and so is -p 3306:3306. The gap ends where the next command starts
         r"\b(?:mysql\w*|mariadb|sshpass)\b[^\n;&|]{0,300}\s(?-i:-p)\s*(?!\d+:\d)[^\s-]",
-        r"\b(?:docker|podman|buildah|skopeo|nerdctl|helm|registry|oras|az|oc)\s+login\b[^\n;&|]{0,300}"
+        r"\b(?:docker|podman|buildah|skopeo|nerdctl|helm|oras|crane|regctl|az|oc|cf|ibmcloud)\b[^\n;&|]{0,100}\slogin\b[^\n;&|]{0,300}"
         r"\s(?-i:-p)[\s=]*[^\s$-]",  # docker login -u me -p hunter2
         r"\bredis-cli\b[^\n;&|]{0,300}\s(?-i:-a)\s*[^\s$-]",
         r"\s-pass(?:in|out)?\s+pass:\S",  # openssl

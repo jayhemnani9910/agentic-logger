@@ -57,5 +57,6 @@ def test_scripts_can_be_run_after_a_clone():
     if listed.returncode:
         pytest.skip('not a git checkout')
     modes = {line.split()[3]: line.split()[0] for line in listed.stdout.splitlines()}
-    modes.pop('shell-hook.sh')  # Sourced, not run
+    for sourced in ('shell-hook.sh', 'sudo-user.sh'):
+        modes.pop(sourced)
     assert modes and set(modes.values()) == {'100755'}, modes

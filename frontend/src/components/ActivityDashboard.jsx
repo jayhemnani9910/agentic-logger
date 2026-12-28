@@ -8,6 +8,12 @@ import { API_KINDS, CopyButton, apiUrl, clickable, errorMessage, formatDuration,
 const PAGE = 50;
 const REFRESH_MS = 10000;
 
+const CAPTURE_STATES = {
+  running: ['🟢 Capturing', 'New copies, windows and commands are being saved'],
+  paused: ['⏸️ Paused', 'Nothing is saved until you run ./capture.sh resume'],
+  stopped: ['🔴 Not capturing', 'Nothing is saved until you run ./capture.sh'],
+};
+
 // Lists by event type, each { items, total } once loaded
 const LIST_TABS = { clipboard: 'clipboard', activity: 'activity', commands: 'command' };
 
@@ -28,6 +34,7 @@ const ActivityDashboard = () => {
   const [filter, setFilter] = useState(''); // filterText, once typing pauses
   const [contentType, setContentType] = useState('');
   const [failedOnly, setFailedOnly] = useState(false);
+  const [capture, setCapture] = useState(null); // {state, last_seen}
   const latestLoad = useRef(0);
 
   const openEvent = (eventType, eventId) => setSelectedEvent({ eventType, eventId });
@@ -62,14 +69,21 @@ const ActivityDashboard = () => {
     }
   }, [activeTab, limit, hours, filter, contentType, failedOnly]);
 
+  const loadCapture = useCallback(() => axios.get(`${apiUrl}/api/capture`)
+    .then(({ data }) => setCapture(data))
+    .catch(() => setCapture(null)), []); // The list says why the API cannot be reached
+
   // Now, and again every few seconds while the page is visible
   useEffect(() => {
     load();
+    loadCapture();
     const timer = setInterval(() => {
-      if (!document.hidden) load();
+      if (document.hidden) return;
+      load();
+      loadCapture();
     }, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, loadCapture]);
 
   useEffect(() => {
     const timer = setTimeout(() => setFilter(filterText.trim()), 300);
@@ -164,7 +178,15 @@ const ActivityDashboard = () => {
     <div className="activity-dashboard">
       {/* Header */}
       <div className="dashboard-header">
-        <h1>Activity Dashboard</h1>
+        <div className="dashboard-title">
+          <h1>Activity Dashboard</h1>
+          {capture && (
+            <span className={`capture-state ${capture.state}`} title={CAPTURE_STATES[capture.state][1]}>
+              {CAPTURE_STATES[capture.state][0]}
+              {capture.state === 'stopped' && capture.last_seen && ` since ${formatWhen(capture.last_seen)}`}
+            </span>
+          )}
+        </div>
         <div className="header-controls">
           <select 
             value={hours}
@@ -316,11 +338,13 @@ const ActivityDashboard = () => {
                     >
                       <div className="command-header">
                         <span className="command-time">{formatWhen(event.timestamp)}</span>
-                        {event.exit_code != null && (
+                        {event.exit_code != null ? (
                           <span className={`exit-code ${event.exit_code === 0 ? 'success' : 'error'}`}>
                             {event.exit_code === 0 ? '✅' : '❌'} Exit {event.exit_code}
                             {event.full_metadata?.duration != null && ` · ${formatDuration(event.full_metadata.duration)}`}
                           </span>
+                        ) : event.full_metadata?.duration != null && (
+                          <span className="exit-code">⏹️ {formatDuration(event.full_metadata.duration)}</span>
                         )}
                         <CopyButton text={event.command} />
                       </div>

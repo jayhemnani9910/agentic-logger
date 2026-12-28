@@ -8,7 +8,10 @@ umask 077
 START_DIR=$PWD
 cd "$(dirname "$0")"
 
+source ./sudo-user.sh
 IMAGES=$(./image-folder.sh)
+# Files made here belong to whoever ran sudo, if anyone did
+own() { [ ${#AS_USER[@]} = 0 ] || chown -R "$SUDO_USER:" "$@"; }
 
 in_start_dir() { case "$1" in /*) echo "$1" ;; *) echo "$START_DIR/$1" ;; esac; }
 WORK=$(mktemp -d "${TMPDIR:-/var/tmp}/agentic-logger.XXXXXX")  # /tmp is often in memory, and images can be big
@@ -24,12 +27,15 @@ if [ "$1" = restore ]; then
     # All or nothing: a failed restore leaves the history as it was
     docker compose exec -T postgres pg_restore -U postgres -d agentic_logger --clean --if-exists \
         --no-owner --single-transaction < "$WORK/history.dump"
-    # A backup from an older version lacks newer columns; the API adds them when it starts
-    docker compose restart backend
-    mkdir -p "$IMAGES"
+    "${AS_USER[@]}" mkdir -p "$IMAGES"
     # Only files capture made: the folder may hold other pictures
     find "$IMAGES" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{64}\.png' -delete
-    [ ! -d "$WORK/images" ] || cp -r "$WORK/images/." "$IMAGES/"
+    if [ -d "$WORK/images" ]; then
+        own "$WORK/images"
+        cp -rp "$WORK/images/." "$IMAGES/"
+    fi
+    # A backup from an older version lacks newer columns; the API adds them when it starts
+    docker compose restart backend
     echo "✅ Restored from $FILE"
     exit 0
 fi
@@ -43,4 +49,5 @@ else
     echo "No image folder at $IMAGES, saving the history alone"
     tar czf "$FILE" -C "$WORK" history.dump
 fi
+own "$FILE"
 echo "✅ Saved to $FILE ($(du -h "$FILE" | cut -f1)). It is not encrypted, so keep it somewhere private."

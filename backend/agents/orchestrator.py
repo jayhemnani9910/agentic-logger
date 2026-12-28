@@ -20,7 +20,7 @@ from agents.ocr_agent import OCRAgent, filter_sensitive_content, SENSITIVE_PLACE
 from agents.activity_watcher import ActivityWatcher
 from agents.command_logger import CommandLogger
 from agents.llm_processor import LLMProcessor
-from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
+from models_extended import ActivityEvent, CaptureStatus, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
 
 
 def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -296,9 +296,19 @@ class EventOrchestrator:
         self.remove_deleted_images()
         return deleted
 
+    def report_status(self, state: str):
+        """Tell the dashboard that capture is running, paused or stopped"""
+        try:
+            with self.app.app_context():
+                self.db.session.merge(CaptureStatus(id=1, state=state, seen_at=datetime.utcnow()))
+                self.db.session.commit()
+        except Exception as e:
+            print(f"   Could not report the capture status: {e}")
+
     def _cleanup_loop(self):
         last_retention: Optional[float] = None
         while not self._stop_event.wait(30):
+            self.report_status('paused' if self.paused() else 'running')
             try:
                 if RETENTION_DAYS > 0 and (last_retention is None or time.monotonic() - last_retention > 3600):
                     last_retention = time.monotonic()
@@ -376,6 +386,7 @@ class EventOrchestrator:
         if unfinished := self.queue_unfinished_analysis():
             print(f"   Analysing {unfinished} copies saved without it")
         self._stop_event.clear()
+        self.report_status('paused' if self.paused() else 'running')
         threading.Thread(target=self._cleanup_loop, daemon=True).start()
         self.clipboard_watcher.start()
         self.activity_watcher.start()
@@ -392,6 +403,7 @@ class EventOrchestrator:
         self.command_logger.stop()
         self.analysis_queue.put(None)
         self._stop_event.set()
+        self.report_status('stopped')
         print("🛑 Event Orchestrator stopped")
 
     def get_stats(self) -> Dict[str, Any]:

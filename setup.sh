@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+cd "$(dirname "$0")"
 
 # Setup script for agentic logger
 
@@ -18,13 +19,7 @@ fi
 
 echo "✅ Docker found"
 
-# With sudo, files still belong to the person who ran it, and in their home
-AS_USER=()
-if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ]; then
-    AS_USER=(sudo -u "$SUDO_USER")
-    HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
-    export HOME
-fi
+source ./sudo-user.sh
 
 # Copy env file if not exists
 if [ ! -f .env ]; then
@@ -64,6 +59,12 @@ if [ "$HEALTH" != healthy ]; then
 fi
 echo "✅ Services started"
 
+# After an update, a running capture still has the old code
+if [ -f "$HOME/.config/systemd/user/agentic-logger.service" ]; then
+    "${AS_USER[@]}" env XDG_RUNTIME_DIR="/run/user/$(id -u "${SUDO_USER:-$USER}")" \
+        systemctl --user try-restart agentic-logger.service || true
+fi
+
 echo ""
 echo "════════════════════════════════════════"
 echo "✅ Setup Complete!"
@@ -76,5 +77,5 @@ echo "  PostgreSQL:    localhost:5432"
 echo ""
 echo "Next steps:"
 echo "  1. Visit: http://localhost:3000"
-echo "  2. Start capturing: ./capture.sh"
+echo "  2. Start capturing: ./capture.sh (stop it first if it was running, so it uses the new code)"
 echo ""

@@ -14,7 +14,7 @@ def remove_deleted_images():
         # Only the file name: after a restore on another machine the saved folder is not the one used here
         name = os.path.basename(deleted.path)
         path = os.path.join(ocr_agent.IMAGE_DIR, name)
-        still_used = ClipboardEvent.query.filter(ClipboardEvent.image_path.endswith(name, autoescape=True)).first()
+        still_used = ClipboardEvent.query.filter(ClipboardEvent.image_path.endswith(f'/{name}', autoescape=True)).first()
         if not still_used and os.path.isfile(path):
             os.remove(path)
         db.session.delete(deleted)

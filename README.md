@@ -2,7 +2,7 @@
 
 # agentic-logger
 
-<img src="docs/demo.gif" alt="Browsing captured clipboard, windows and commands, then finding a note by meaning" width="100%" />
+<img src="docs/demo.gif" alt="Finding a copied screenshot by meaning, seeing what happened around it, then the commands that failed" width="100%" />
 
 **Searchable history of your clipboard, windows and shell commands, on your own machine.**
 
@@ -26,7 +26,7 @@ git clone https://github.com/jayhemnani9910/agentic-logger && cd agentic-logger 
 
 The dashboard is now at <http://localhost:3000>.
 
-To update later, run `git pull && ./setup.sh`. The pull alone is not enough: the containers have to be rebuilt too.
+To update later, run `git pull && ./setup.sh`. The pull alone is not enough: the containers have to be rebuilt too. Then stop and start `./capture.sh`, unless it starts by itself at login.
 
 ## Start capturing
 
@@ -66,7 +66,7 @@ Shell history does not record exit codes, folders or durations. To save those to
 source /path/to/agentic-logger/shell-hook.sh
 ```
 
-The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never written. In bash, the same command twice in a row counts once if your history skips duplicates.
+The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never written. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
 Without the hook, exit codes show as unknown.
 Bash writes history only when a shell exits, so commands show up late. To save each command right away, add this to `~/.bashrc`:
@@ -92,7 +92,7 @@ flowchart LR
     G --> H[React dashboard]
 ```
 
-The dashboard refreshes itself every 10 seconds. Copy anything back with one click, filter a list by text or kind, or show only the commands that failed.
+The dashboard refreshes itself every 10 seconds, and says at the top when capture is paused or not running. Copy anything back with one click, filter a list by text or kind, or show only the commands that failed.
 
 Search in two ways: press Enter to search by meaning, or Shift+Enter to find exact words in copies, windows and commands.
 
@@ -145,6 +145,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional.
 | `POST /api/search/semantic` | Search copies, windows and commands by meaning; `types` picks some of them |
 | `POST /api/search/keywords` | Search the clipboard for any of the words |
 | `GET /api/timeline?at=<time>&minutes=10` | Everything around one moment |
+| `GET /api/capture` | Whether capture is running, paused or stopped |
 | `GET /api/stats` | Capture counts and top apps |
 | `POST /api/events`, `GET /api/events` | Log events from your own agents |
 | `POST /api/sessions`, `GET`/`PUT /api/sessions/<agent_id>` | Track agent sessions |

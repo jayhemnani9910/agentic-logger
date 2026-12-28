@@ -22,6 +22,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - `EXCLUDE_WINDOWS`, and private browser windows are skipped.
 - `./capture.sh autostart on`: capture starts at login. Only one capture can run at a time.
 - `./backup.sh` and `./backup.sh restore <file>`.
+- The dashboard says when capture is paused or not running (`GET /api/capture`).
 - `./mcp.sh`: lets an agent search the history, read-only and commands only by default. See `docs/mcp.md`.
 
 ### Changed

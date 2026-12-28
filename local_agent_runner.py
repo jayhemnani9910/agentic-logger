@@ -116,7 +116,9 @@ def main():
         sys.exit(ALREADY_RUNNING)
 
     # systemd and kill send SIGTERM, a closed terminal SIGHUP; stop the same way as with Ctrl+C
-    def on_terminate(*_):
+    def on_terminate(received, _frame):
+        if received == signal.SIGHUP:
+            sys.stdout = sys.stderr = open(os.devnull, 'w')  # The terminal is gone, printing to it fails
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, on_terminate)
     signal.signal(signal.SIGHUP, on_terminate)
