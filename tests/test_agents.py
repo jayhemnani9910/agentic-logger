@@ -2042,7 +2042,7 @@ def test_a_busy_program_at_the_start_does_not_turn_copies_off(monkeypatch):
     ('they} say (hey) keyboard', False), ('return (ex, ey)\nreturn 5', False), ('grid[ey][ex]==2', False),
     ('ey Jonathan broke the build', False), ('Alza 3,5% en alquileres, AlzaPlus+', False), ('AKTA OSOBOWE', False),
     ('ghp_ Personal access token, github_pat_ fine-grained, glpat- GitLab', False), ('if sk_test_mode: pass', False), ('pip install ghp_import', False), ('func(ex, ey) Returns a vector', False), ('| ey | Country |', False),
-    ('sk_test_Fixture', False), ('commit 3f2a9bc81d7e4f60a1b2c3d4e5f60718293a4b5c', False), ('sk-learn and hf_hub', False),
+    ('sk_test_Fixture', False), ('if (ey) setError(err)', False), ('| ey | US_EAST |', False), ('set sk-proj-your-key or sk-ant-...', False), ('commit 3f2a9bc81d7e4f60a1b2c3d4e5f60718293a4b5c', False), ('sk-learn and hf_hub', False),
 ])
 def test_keys_in_pictures_are_hidden_also_when_misread(text, hidden):
     from agents.ocr_agent import filter_picture_text
