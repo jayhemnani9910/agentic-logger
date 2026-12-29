@@ -190,7 +190,7 @@ class ClipboardWatcher:
             content = self._read_clipboard(targets)
             # Something else was copied in between, maybe a password. The next check gets it
             if content and self._list_targets() != targets:
-                return None
+                raise RuntimeError('it changed meanwhile')
             if content and self._hash(content['content']) in self.secret_hashes:
                 return None
             return {**content, 'stamp': copied_at} if content else None

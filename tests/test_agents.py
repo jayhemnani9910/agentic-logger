@@ -2236,7 +2236,9 @@ def test_checks_that_fail_do_not_make_a_copy_look_new(monkeypatch):
     monkeypatch.setattr(subprocess, 'run', hangs)
     for _ in range(3):
         watcher._check_clipboard()
+    formats = iter(['a late answer', 'UTF8_STRING', 'UTF8_STRING', 'UTF8_STRING'])  # Two for each check
     monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: subprocess.CompletedProcess(
-        command, 0, 'UTF8_STRING' if 'TARGETS' in command else 'copied in the pause', ''))
+        command, 0, next(formats) if 'TARGETS' in command else 'copied in the pause', ''))
+    watcher._check_clipboard()
     watcher._check_clipboard()
     assert seen == [worked]
