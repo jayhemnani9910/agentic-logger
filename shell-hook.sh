@@ -113,14 +113,17 @@ elif [[ $- == *i* && -n ${BASH_VERSION-} && -n ${EPOCHREALTIME-} ]]; then
     # PS0 is expanded just before each command runs, also for every line of a pasted block, and prints nothing here. It
     # notes the exit code of the command before, the folder, the history entry and the start
     [[ ${PS0-} == *__agl_count* ]] || PS0='${__agl_one:$((__agl_code[__agl_count] = $?, 0))${__agl_one/1*${__agl_pwd[__agl_count]:=$PWD}${__agl_entry[__agl_count]:=$(set +o posix; builtin fc -l -0 -0 2> /dev/null)}/}:0}${__agl_one:$((__agl_start[__agl_count++] = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
-    # Loading ~/.bashrc again may put the user's part around the one that is there; a second one finds nothing to do
-    if [[ ${PROMPT_COMMAND-} != '${__agl_dir:+__agl_precmd}'* || ${PROMPT_COMMAND[*]-} != *'${__agl_dir:+__agl_seen}' ]]; then
+    if [[ ${PROMPT_COMMAND[*]-} != *__agl_precmd* ]]; then
         # First, so the exit code is still the command's own; && keeps it, also with set -e. A shell started from this
         # one may not have the functions
         if [[ $BASH_VERSION != 5.0* && $(declare -p PROMPT_COMMAND 2> /dev/null) == 'declare -a'* ]]; then
             PROMPT_COMMAND=('${__agl_dir:+__agl_precmd} && :' "${PROMPT_COMMAND[@]}" '${__agl_dir:+__agl_seen}')
         else
-            PROMPT_COMMAND='${__agl_dir:+__agl_precmd} && :'"${PROMPT_COMMAND:+; $PROMPT_COMMAND}"$'\n${__agl_dir:+__agl_seen}'
+            PROMPT_COMMAND='${__agl_dir:+__agl_precmd} && :'"${PROMPT_COMMAND:+;$PROMPT_COMMAND}"$'\n${__agl_dir:+__agl_seen}'
         fi
+    elif [[ ${PROMPT_COMMAND-} != '${__agl_dir:+__agl_precmd}'* && ${PROMPT_COMMAND[*]} != *__bp_precmd_invoke_cmd* ]]; then
+        # Loading ~/.bashrc again put something in front. A second one is harmless: the other then has nothing to save.
+        # Not with bash-preexec, which hands on the exit code and wants to be first and last itself
+        PROMPT_COMMAND='${__agl_dir:+__agl_precmd} && :;'$PROMPT_COMMAND
     fi
 fi

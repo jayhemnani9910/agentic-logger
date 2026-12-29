@@ -192,6 +192,7 @@
 .tab-content h2 {
   margin-top: 0;
   margin-bottom: 20px;
+  overflow-wrap: anywhere;
   color: #2c3e50;
 }
 
@@ -337,6 +338,7 @@
 
 .timeline-content {
   flex: 1;
+  min-width: 0;
 }
 
 .app-name {
@@ -426,6 +428,7 @@
 
 .command-dir {
   font-size: 12px;
+  overflow-wrap: anywhere;
   color: #7f8c8d;
 }
 
@@ -578,6 +581,7 @@
 
 .result-title {
   font-weight: 600;
+  overflow-wrap: anywhere;
   color: #2c3e50;
   margin-bottom: 5px;
 }

@@ -162,7 +162,7 @@ Respond ONLY with a JSON array of tags:
         
         # Extract tags
         tags = self.extract_tags(content)
-        if tags:
+        if tags is not None:
             result['processed']['tags'] = tags
         
         return result

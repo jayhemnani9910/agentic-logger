@@ -103,7 +103,7 @@ class EventOrchestrator:
         self.image_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         # Copies whose summary was tried again in this run, so one that always fails is not retried forever
-        self.summaries_failed: Dict[int, int] = {}  # Event id -> how often
+        self.ollama_failed: Dict[int, Tuple[int, float]] = {}  # Event id -> how often, and when last
         # Image files whose event could not be saved, removed later unless a retry worked
         self.unsaved_images: set[str] = set()
         self._image_lock = threading.Lock()
@@ -203,7 +203,7 @@ class EventOrchestrator:
         }
 
     def _analyse(self, text: str) -> Tuple[Optional[str], Optional[str], Optional[list]]:
-        """Return (summary, comma separated tags, embedding) for text"""
+        """Return (summary, comma separated tags, embedding) for text; no tags is '', and None when Ollama failed"""
         if not text or text == SENSITIVE_PLACEHOLDER:
             return None, None, None
 
@@ -213,7 +213,7 @@ class EventOrchestrator:
             summary = processed.get('summary')
             tag_list = processed.get('tags')
             if isinstance(tag_list, list):
-                tags = ','.join(str(tag).strip() for tag in tag_list)[:1000] or None
+                tags = ','.join(str(tag).strip() for tag in tag_list)[:1000]
         except Exception as e:
             print(f"   LLM processing failed: {e}")
 
@@ -351,7 +351,7 @@ class EventOrchestrator:
             if not event or not event.raw_content:
                 return
             text = event.raw_content
-            missing = {'processed_summary': not event.processed_summary, 'tags': not event.tags,
+            missing = {'processed_summary': not event.processed_summary, 'tags': event.tags is None,
                        'embedding': not event.embedding}
             # End the read transaction, so no connection sits idle in one while Ollama works
             self.db.session.commit()
@@ -364,17 +364,17 @@ class EventOrchestrator:
                 self.embeddings_work = bool(embedding)
                 self.embeddings_missing = self.embeddings_missing or not embedding
             found = {'processed_summary': summary, 'tags': tags, 'embedding': embedding}
-            updates = {field: value for field, value in found.items() if value and missing[field]}
+            updates = {field: value for field, value in found.items() if value is not None and missing[field]}
             if updates:
                 # Only while the text is unchanged: a scrub or delete during analysis wins
                 ClipboardEvent.query.filter(ClipboardEvent.id == event_id, ClipboardEvent.raw_content == text) \
                     .update(updates, synchronize_session=False)
                 self.db.session.commit()
-            if summary:
-                self.summaries_failed.pop(event_id, None)
-            elif missing['processed_summary'] and asked and self.llm_processor.available:
+            if not any(missing[field] and found[field] is None for field in ('processed_summary', 'tags')):
+                self.ollama_failed.pop(event_id, None)
+            elif asked and self.llm_processor.available:
                 # Only when Ollama was there before and after; being away is no failure of this copy
-                self.summaries_failed[event_id] = self.summaries_failed.get(event_id, 0) + 1
+                self.ollama_failed[event_id] = (self.ollama_failed.get(event_id, (0,))[0] + 1, time.monotonic())
             print(f"   Analysed event {event_id}, summary: {bool(summary)}")
 
     def queue_unfinished_analysis(self, limit: int = 100) -> int:
@@ -391,15 +391,20 @@ class EventOrchestrator:
         return len(ids)
 
     def queue_missing_summaries(self, limit: int = 20) -> int:
-        """Queue copies of the last month without a summary, saved while Ollama was off or the model was missing"""
+        """Queue copies of the last month without a summary or tags, saved while Ollama was off or failed"""
         # unfinished_tasks counts the copy being analysed right now too
         if self.analysis_queue.unfinished_tasks or not self.llm_processor.available:
             return 0
+        # Three tries at once, then after 1, 2, 4... hours: Ollama may recover, but one copy may always fail
+        now = time.monotonic()
+        waiting = [event_id for event_id, (times, last) in self.ollama_failed.items()
+                   if times >= 3 and now < last + 3600 * 2 ** (times - 3)]
         with self.app.app_context():
             ids = [event_id for (event_id,) in self.db.session.query(ClipboardEvent.id).filter(
-                or_(ClipboardEvent.processed_summary.is_(None), ClipboardEvent.processed_summary == ''),
+                or_(ClipboardEvent.processed_summary.is_(None), ClipboardEvent.processed_summary == '',
+                    ClipboardEvent.tags.is_(None)),
                 ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
-                ClipboardEvent.id.notin_([i for i, times in self.summaries_failed.items() if times >= 3]),
+                ClipboardEvent.id.notin_(waiting),
                 ClipboardEvent.timestamp >= datetime.utcnow() - timedelta(days=30),
             ).order_by(ClipboardEvent.id.desc()).limit(limit)]
         for event_id in ids:

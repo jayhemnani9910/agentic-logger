@@ -40,7 +40,7 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. Shell commands are skipped when capture reads them from history, so use the shell hook or the lines for bash or zsh shown below, or commands typed during a pause can be saved when the shell exits later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 
@@ -58,6 +58,7 @@ Everything else works without it. Copies saved while Ollama was off get their su
 | Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords | `tesseract-ocr` (Fedora: `tesseract`, Arch: `tesseract` and `tesseract-data-eng`) |
 | Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
+| Active window on other Wayland desktops | Not supported yet | |
 | Shell commands | New lines in `~/.bash_history`, `~/.zsh_history` or `~/.histfile` | Nothing extra; the hook below if your `HISTFILE` is another file |
 
 Shell history does not record exit codes, folders or durations. To save those too, load the optional hook at the end of `~/.bashrc` (bash 5 or newer) or `~/.zshrc`, and open your terminals anew. While one terminal uses the hook, commands from others of the same shell without it are not saved:
@@ -76,8 +77,12 @@ PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND%;}; }history -a"
 HISTTIMEFORMAT="%F %T "
 ```
 
-For zsh, `setopt INC_APPEND_HISTORY EXTENDED_HISTORY` in `~/.zshrc` does the same. The times are for pauses: without them, commands from the few seconds around a pause are skipped, as they may have run in it.
-Other Wayland desktops are not supported for window tracking yet.
+For zsh, `setopt INC_APPEND_HISTORY EXTENDED_HISTORY` in `~/.zshrc` does the same.
+
+The times matter. When capture cannot tell whether a command is new or ran during a pause, it leaves it out:
+
+- After a pause, commands without a time are not saved from any terminal until those that were open during it are closed.
+- When the shell writes its whole history anew, as zsh does with `HIST_IGNORE_ALL_DUPS`, new commands without a time are not saved.
 
 ## How it works
 

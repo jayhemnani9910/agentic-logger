@@ -773,16 +773,16 @@ def test_shell_hook_writes_nothing_once_capture_was_killed(hooked, tmp_path, she
     assert os.listdir(hooked.hook_dir) == ['on']
 
 
-def test_commands_before_a_later_run_of_the_same_one_are_kept(tmp_path):
+def test_commands_in_a_history_without_duplicates_are_kept_when_they_have_times(tmp_path):
     command_logger = CommandLogger()
     command_logger.bash_history_file = str(tmp_path / 'bash')
     command_logger.zsh_history_file = str(tmp_path / 'none')
     command_logger.zsh_wizard_history_file = str(tmp_path / 'none')
     history = tmp_path / 'bash'
-    history.write_text('make\npwd\nls\n')
+    history.write_text('#1700000001\nmake\n#1700000002\npwd\n#1700000003\nls\n')
     command_logger._start_at_end(str(history))
     # erasedups and history -w: the earlier ls is gone
-    history.write_text('make\npwd\ncd project\nrm -rf build\nls\n')
+    history.write_text('#1700000001\nmake\n#1700000002\npwd\n#1700000004\ncd project\n#1700000005\nrm -rf build\n#1700000006\nls\n')
     assert [c['command'] for c in command_logger.read_new_commands()] == ['cd project', 'rm -rf build', 'ls']
 
 
@@ -911,6 +911,21 @@ def test_missing_summaries_are_queued_once_ollama_is_there(app, orchestrator, mo
     assert ollama(available=False)
     # A summary that fails with Ollama there gets three tries, not endless ones
     assert [ollama(available=True) for _ in range(3)] == [True, True, False]
+    # but more later: it may have been Ollama's fault
+    times, last = orchestrator.ollama_failed[event_id]
+    orchestrator.ollama_failed[event_id] = times, last - 3601
+    orchestrator.queue_missing_summaries()
+    assert orchestrator.analysis_queue.get_nowait() and not orchestrator.analysis_queue.task_done()
+    assert not ollama(available=True)  # The fourth failure: two hours now
+    orchestrator.ollama_failed.clear()
+    # Only the tags failed: they are asked for again, and the summary stays
+    monkeypatch.setattr(orchestrator.llm_processor, '_call_ollama', lambda prompt, **k: None if 'tags' in prompt else 'Sum')
+    assert ollama(available=True)
+    monkeypatch.setattr(orchestrator.llm_processor, '_call_ollama', lambda prompt, **k: '[]' if 'tags' in prompt else 'New')
+    assert not ollama(available=True)  # No tags is an answer too
+    with app.app_context():
+        saved_event = db.session.get(ClipboardEvent, event_id)
+        assert (saved_event.processed_summary, saved_event.tags) == ('Sum', '')
 
     with app.app_context():
         for saved in (event_id, old_id):
@@ -1852,7 +1867,7 @@ def test_history_without_times_says_when_it_can_have_run(hooked, tmp_path):
     bash = tmp_path / '.bash_history'
     bash.write_text('')
     hooked._start_at_end(str(bash))
-    hooked.read_at = 1000.0
+    hooked.open_since = {'bash': 1000.0, 'zsh': 2000.0}
     bash.write_text('echo plain\n')
     os.utime(bash, (1004, 1004))
     command, = hooked.read_new_commands()
@@ -1862,14 +1877,14 @@ def test_history_without_times_says_when_it_can_have_run(hooked, tmp_path):
     assert command['command'] == 'echo timed' and 'since' not in command
 
 
-def test_zsh_history_written_anew_without_times_loses_nothing(logger):
+def test_zsh_history_written_anew_without_times_gives_only_what_has_one(logger):
     command_logger, zsh = logger
     old = [f'old {n}' for n in range(200)]
     append(zsh, *old, 'c1')
     command_logger.read_new_commands()
-    # Another terminal exits: all times are gone, two commands are new, and one is written after that with its time
+    # Another terminal exits: all times are gone, so nobody can tell that c2 and c3 are new. c4 comes with its time
     zsh.write_text('\n'.join([*old, 'c1', 'c2', 'c3']) + '\n: 1767000000:0;c4\n')
-    assert [c['command'] for c in command_logger.read_new_commands()] == ['c2', 'c3', 'c4']
+    assert [c['command'] for c in command_logger.read_new_commands()] == ['c4']
     append(zsh, 'c5')
     assert [c['command'] for c in command_logger.read_new_commands()] == ['c5']
 
@@ -1888,20 +1903,17 @@ def test_a_clock_set_back_in_a_pause_dates_the_pause_anew(orchestrator, tmp_path
 
 @pytest.mark.parametrize('before, after, new', [
     # zsh with HIST_IGNORE_ALL_DUPS writes the file anew at each exit, without the older copies of what was typed again
-    (['make', 'git status', 'exit'], ['make', 'true one', 'true two', 'git status', 'exit'], ['true one', 'true two', 'git status', 'exit']),
-    # Times that are still there tell exactly where the old lines end
     ([': 1700000001:0;make', ': 1700000002:0;ls'], [': 1700000001:0;make', ': 1700000009:0;true one', ': 1700000010:0;ls'], ['true one', 'ls']),
-    # The end of a loop is in many commands, so it says nothing about the place
-    (['for a in 1\\', 'do ls\\', 'done', 'make'], ['for x in 2\\', 'do pwd\\', 'done', 'ls -l', 'make', 'true one'], ['true one']),
-    # zsh puts a backslash before a colon when it drops the times
+    # Without times nothing tells the new ones from old ones, which may be from a pause: none is saved
+    (['make', 'true in a pause', 'exit'], ['make', 'true in a pause', 'true one', 'exit'], []),
     ([': 1700000001:0;make', ': 1700000002:0;: > app.log', ': 1700000003:0;true in a pause'],
-     ['make', '\\: > app.log', 'true in a pause', 'exit', '\\: > new.log'], ['exit', ': > new.log']),
+     ['make', '\\: > app.log', 'true in a pause', 'exit'], []),
     # The last lines were deleted by hand; the ls that is left is an older one
-    (['ls', 'true old', 'true older', *(f'true {n}' for n in range(90)), 'ls'], ['ls', 'true old', 'true older'], []),
-    # Nothing old is left
-    (['make', 'ls'], ['true one', 'true two'], []),
+    (['ls', 'true old', *(f'true {n}' for n in range(90)), 'ls'], ['ls', 'true old', 'true new'], []),
+    # Only the oldest lines were dropped, to keep the size
+    ([f'true {n}' for n in range(300)], [*(f'true {n}' for n in range(50, 300)), 'true new'], ['true new']),
 ])
-def test_finds_its_place_after_duplicates_are_removed(logger, before, after, new):
+def test_only_what_is_surely_new_is_read_from_a_history_written_anew(logger, before, after, new):
     command_logger, zsh = logger
     zsh.write_text('\n'.join(['echo old', *before]) + '\n')
     for path, _ in command_logger._history_files():
@@ -1918,3 +1930,52 @@ def test_bash_hook_keeps_exit_codes_after_loading_the_settings_again(hooked, tmp
     run_shell(tmp_path, 'bash', f'false\n{reload}\n(exit 3)\n{reload}\n(exit 4)\nnosuch\nexit\n', before=setting)
     codes = [(c['command'], c['exit_code']) for c in hooked.read_new_commands() if c['command'] != reload]
     assert codes == [('false', 1), ('(exit 3)', 3), ('(exit 4)', 4), ('nosuch', 127)]
+
+
+@pytest.mark.parametrize('tool', [
+    # As direnv and bash-preexec look for themselves
+    'P=";$PROMPT_COMMAND;"; [[ $P == *";tool;"* ]] || PROMPT_COMMAND="tool${PROMPT_COMMAND:+;$PROMPT_COMMAND}"',
+    '[[ -n $loaded ]] || PROMPT_COMMAND=("__bp_precmd_invoke_cmd" "${PROMPT_COMMAND[@]}" "tool"); loaded=1',
+])
+def test_bash_hook_gets_along_with_other_tools_after_loading_the_settings_again(hooked, tmp_path, tool):
+    reload = 'source ~/.bashrc\n'
+    shown = run_shell(tmp_path, 'bash', f'{reload * 5}(exit 3)\necho "[${{PROMPT_COMMAND[*]}}]" "last=${{PROMPT_COMMAND[-1]}}"\nexit\n',
+                      before='tool() { return $?; }; __bp_precmd_invoke_cmd() { return $?; }\n' + tool)
+    assert ('(exit 3)', 3) in [(c['command'], c['exit_code']) for c in hooked.read_new_commands()]
+    commands = shown.rpartition('\n[')[2] if '\n[' in shown else shown.rpartition('[$')[2]
+    assert commands.count('tool') <= 3
+
+
+@pytest.mark.parametrize('file', ['.bash_history', '.zsh_history'])
+def test_a_deleted_last_line_does_not_bring_old_commands_back(hooked, tmp_path, file):
+    # The same command stands further up, before what was typed in a pause
+    before = ['true start', 'df -h', *(f'true {n}' for n in range(100)), 'true in a pause', *(f'true {n}' for n in range(200, 250))]
+    history = tmp_path / file
+    history.write_text('\n'.join([*before, 'true password', 'df -h', '']))
+    hooked._start_at_end(str(history))
+    history.write_text('\n'.join([*before, 'true new', '']))
+    assert [c['command'] for c in hooked.read_new_commands()] in ([], ['true new'])
+
+
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_a_command_without_a_time_counts_from_when_its_terminal_was_opened(hooked, tmp_path, shell):
+    import pty
+    if not shutil.which(shell):
+        pytest.skip(f'{shell} is not installed')
+    pid, terminal = pty.fork()
+    if not pid:
+        os.execvpe(shell, [shell, '-c', 'sleep 30; true'], shell_env(tmp_path))
+    try:
+        opened = time.time()
+        assert wait_for(lambda: hooked._terminals_open_since()[shell] < time.time() - 0.5)
+        hooked.open_since = {'bash': 0, 'zsh': 0}
+        hooked._read_history()
+        assert hooked.open_since[shell] <= opened + 0.1  # Another one may be open since longer on this machine
+        history = tmp_path / f'.{shell}_history'
+        history.write_text('true typed any time\n')
+        command, = hooked.read_new_commands()
+        assert command['since'] <= opened + 0.1
+    finally:
+        os.kill(pid, 9)
+        os.close(terminal)
+        os.waitpid(pid, 0)
