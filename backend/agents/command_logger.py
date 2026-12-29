@@ -303,9 +303,11 @@ class CommandLogger:
         self._stop_event.set()
         if os.path.exists(on := os.path.join(self.hook_dir, 'on')):
             os.remove(on)
-        # Commands taken from the hook's file are nowhere else until they are saved, a tenth of a second for each
+        # Commands taken from the hook's file are nowhere else until they are saved
         if self.thread:
             self.thread.join(timeout=10)
+            if self.thread.is_alive():
+                print(f"   Stopped before {len(self.pending)} commands were saved")
 
 
 if __name__ == '__main__':
