@@ -40,7 +40,7 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. Shell commands are skipped when capture reads them from history, so with bash set up `history -a` as shown below, or commands typed during a pause can be saved when the shell exits later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. Shell commands are skipped when capture reads them from history, so use the shell hook or the lines for bash or zsh shown below, or commands typed during a pause can be saved when the shell exits later.
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 

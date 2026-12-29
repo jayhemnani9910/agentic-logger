@@ -1884,3 +1884,22 @@ def test_a_clock_set_back_in_a_pause_dates_the_pause_anew(orchestrator, tmp_path
     os.utime(pause, (time.time() + 3600,) * 2)
     orchestrator._follow_clock()
     assert time.time() - 10 < pause.stat().st_mtime < time.time()
+
+
+@pytest.mark.parametrize('before, after, new', [
+    # zsh with HIST_IGNORE_ALL_DUPS writes the file anew at each exit, without the older copies of what was typed again
+    (['make', 'git status', 'exit'], ['make', 'true one', 'true two', 'git status', 'exit'], ['true one', 'true two', 'git status', 'exit']),
+    # Times that are still there tell exactly where the old lines end
+    ([': 1700000001:0;make', ': 1700000002:0;ls'], [': 1700000001:0;make', ': 1700000009:0;true one', ': 1700000010:0;ls'], ['true one', 'ls']),
+    # The end of a loop is in many commands, so it says nothing about the place
+    (['for a in 1\\', 'do ls\\', 'done', 'make'], ['for x in 2\\', 'do pwd\\', 'done', 'ls -l', 'make', 'true one'], ['true one']),
+    # Nothing old is left
+    (['make', 'ls'], ['true one', 'true two'], []),
+])
+def test_finds_its_place_after_duplicates_are_removed(logger, before, after, new):
+    command_logger, zsh = logger
+    zsh.write_text('\n'.join(['echo old', *before]) + '\n')
+    for path, _ in command_logger._history_files():
+        command_logger._start_at_end(path)
+    zsh.write_text('\n'.join(after) + '\n')
+    assert [c['command'] for c in command_logger.read_new_commands()] == new

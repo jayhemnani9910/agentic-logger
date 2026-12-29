@@ -12,7 +12,7 @@ from typing import Optional, Dict, Any
 
 BASH_TIMESTAMP = re.compile(r'#(\d+)')
 ZSH_ENTRY = re.compile(r': (\d+):\d+;(.*)', re.DOTALL)
-ZSH_TIMES = re.compile(rb'^: \d+:\d+;', re.MULTILINE)
+ZSH_TIME = re.compile(rb'^: \d+:\d+;')
 
 
 # Where shell-hook.sh leaves commands with their exit code, folder and duration
@@ -101,9 +101,8 @@ class CommandLogger:
                     # Emptied, or about to be written again: start over, but still skip what was read before
                     self.positions[path] = 0
                     return []
-                found = self._find_place(data, tail)
-                if found is None and path != self.bash_history_file:
-                    found = self._find_place_without_times(data, tail)
+                find_place = self._find_place if path == self.bash_history_file else self._find_zsh_place
+                found = find_place(data, tail)
                 # Lines that cannot be told apart from old ones are skipped, except in a file that was emptied
                 position = found if found is not None else len(data) if position else 0
                 tail, data = data[:position], data[position:]
@@ -131,15 +130,46 @@ class CommandLogger:
         return before if before is not None and before <= found else found + len(last_line)
 
     @classmethod
-    def _find_place_without_times(cls, data: bytes, tail: bytes) -> Optional[int]:
-        """The same after zsh wrote its whole history anew at an exit, which drops the times unless EXTENDED_HISTORY is set"""
-        # The tail may begin in the middle of a time
-        whole_lines = tail.split(b'\n', 1)[-1] or tail
-        plain = ZSH_TIMES.sub(b'', data)
-        found = cls._find_place(plain, ZSH_TIMES.sub(b'', whole_lines))
-        if found is None:
+    def _find_zsh_place(cls, data: bytes, tail: bytes) -> Optional[int]:
+        """The same for zsh, which writes its whole history anew at an exit, often without duplicates"""
+        found = data.rfind(tail)
+        if found >= 0:
+            return found + len(tail)
+
+        lines = data.split(b'\n')[:-1]
+        old = (tail.split(b'\n', 1)[-1] or tail).split(b'\n')[:-1]  # The first may be cut
+        # Lines before it were removed, as duplicates or to keep the size: go by the times that are still there
+        place = cls._after_old_lines(lines, old, {line for line in old if ZSH_TIME.match(line)})
+        if place is None:
+            # Without EXTENDED_HISTORY the times are dropped
+            plain, old = ([ZSH_TIME.sub(b'', line) for line in some] for some in (lines, old))
+            whole = b'\n'.join([b'', *plain, b''])
+            found = whole.rfind(b'\n'.join([b'', *old, b'']))
+            if found >= 0:
+                place = whole.count(b'\n', 0, found) + len(old)
+            else:
+                place = cls._after_old_lines(plain, old, set(old) - cls._continued(old))
+        return None if place is None else sum(len(line) + 1 for line in lines[:place])
+
+    @staticmethod
+    def _continued(lines: list[bytes]) -> set[bytes]:
+        """Lines inside a command of several lines; a done or fi is in many of them, so it tells nothing"""
+        return {line for before, line in zip(lines, lines[1:]) if before.endswith(b'\\')}
+
+    @staticmethod
+    def _after_old_lines(lines: list[bytes], old: list[bytes], known: set[bytes]) -> Optional[int]:
+        """The first new line: the one after the oldest known line and the old ones that follow it"""
+        # A command typed again moved to the end, so the others tell where the old ones end
+        last = {line: number for number, line in enumerate(lines) if line in known}
+        if not last:
             return None
-        return sum(len(line) + 1 for line in data.split(b'\n')[:plain.count(b'\n', 0, found)])
+        place = min(last.values())
+        while place < len(lines) and lines[place] in old:
+            place += 1
+        # Not into the middle of a command of several lines
+        while place and lines[place - 1].endswith(b'\\'):
+            place -= 1
+        return place
 
     def _start_at_end(self, path: str):
         with open(path, 'rb') as f:

@@ -50,7 +50,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - A failed save lost the copy, and stopping capture could lose the last commands.
 - Commands from the seconds before a pause were lost, and the window open after a resume was missing.
 - With a shell history without times, a command typed while a resume waited could be saved.
-- Closing a zsh terminal could lose the last commands of all terminals (`SHARE_HISTORY` without `EXTENDED_HISTORY`).
+- Closing a zsh terminal could lose its commands (`HIST_IGNORE_ALL_DUPS`) or the last ones of all terminals (`SHARE_HISTORY` without `EXTENDED_HISTORY`).
 - What was copied while a big picture was read was lost, and a picture was fetched again every second.
 - Filtered credentials were labelled as JSON.
 - Times were sent without a time zone.
