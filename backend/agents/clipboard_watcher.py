@@ -134,7 +134,11 @@ class ClipboardWatcher:
 
         if self.platform in READ_TEXT:
             # Copies are not always valid UTF-8; keep the readable part rather than lose the copy
-            result = subprocess.run(READ_TEXT[self.platform], capture_output=True, timeout=2,
+            read_text = READ_TEXT[self.platform]
+            if self.platform == 'xclip' and not any(t in targets for t in TEXT_TARGETS[:3]):
+                # xclip asks for the old X names on its own, and some programs only offer the MIME ones
+                read_text = read_text + [part for t in TEXT_TARGETS[:2:-1] if t in targets for part in ('-t', t)][:2]
+            result = subprocess.run(read_text, capture_output=True, timeout=2,
                                     encoding='utf-8', errors='replace')
             if result.returncode == 0:
                 return {

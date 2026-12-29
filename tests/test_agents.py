@@ -1099,3 +1099,27 @@ def test_a_stopped_analysis_thread_leaves_the_queue_ready(orchestrator, monkeypa
     orchestrator.analysis_queue.put(None)
     orchestrator._analysis_loop()
     assert not orchestrator.analysis_queue.unfinished_tasks
+
+
+@pytest.mark.parametrize('targets, asked', [
+    ('TARGETS UTF8_STRING text/plain text/html', []),
+    ('TARGETS text/html text/plain text/plain;charset=utf-8', ['-t', 'text/plain;charset=utf-8']),
+    ('TARGETS text/plain', ['-t', 'text/plain']),
+])
+def test_text_offered_only_under_mime_names_is_read(monkeypatch, targets, asked):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    monkeypatch.setattr(ClipboardWatcher, '_detect_platform', lambda self: 'xclip')
+    watcher = ClipboardWatcher()
+    read = []
+
+    def run(command, **kwargs):
+        if 'TARGETS' in command:
+            return subprocess.CompletedProcess(command, 0, targets, '')
+        read.append(command)
+        return subprocess.CompletedProcess(command, 0, 'copied', '')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    assert watcher._get_clipboard_content()['content'] == 'copied'
+    assert read == [['xclip', '-selection', 'clipboard', '-o', *asked]]
