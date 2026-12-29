@@ -175,7 +175,9 @@ def main():
         stopping.append(True)  # psycopg2 can swallow the exception when it comes in the middle of a query
         raise KeyboardInterrupt
     for received in stop_signals:
-        signal.signal(received, on_stop)
+        # Started with nohup, it goes on when the terminal is closed
+        if received != signal.SIGHUP or signal.getsignal(received) != signal.SIG_IGN:
+            signal.signal(received, on_stop)
 
     orchestrator = None
     try:

@@ -166,9 +166,12 @@ def test_capture_follows_a_password_changed_while_it_runs(monkeypatch, tmp_path)
     assert passwords_tried(engine) == ['old']
 
 
-def test_a_stop_swallowed_during_the_start_still_stops(monkeypatch):
+@pytest.mark.parametrize('hangup', ['ends it', 'is ignored, as with nohup'])
+def test_a_stop_swallowed_during_the_start_still_stops(monkeypatch, hangup):
     import os
     import signal
+
+    nohup = hangup != 'ends it'
 
     class Orchestrator:
         clipboard_watcher = SimpleNamespace(platform='none')
@@ -179,6 +182,8 @@ def test_a_stop_swallowed_during_the_start_still_stops(monkeypatch):
 
         def start(self):
             try:
+                os.kill(os.getpid(), signal.SIGHUP)
+                assert nohup
                 os.kill(os.getpid(), signal.SIGINT)
             except KeyboardInterrupt:
                 pass  # As psycopg2 does while it waits for a query
@@ -204,6 +209,7 @@ def test_a_stop_swallowed_during_the_start_still_stops(monkeypatch):
     signals = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
     before = [signal.getsignal(received) for received in signals]
     try:
+        signal.signal(signal.SIGHUP, signal.SIG_IGN if nohup else signal.SIG_DFL)
         with pytest.raises(SystemExit):
             local_agent_runner.main()
     finally:

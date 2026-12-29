@@ -37,10 +37,12 @@ PASSWORD_HINT = 'x-kde-passwordManagerHint'
 # Lines as in code: words like class, import and function are common in plain sentences too
 CODE = re.compile(r'''
     ^[-+>\ \t]{0,80}(?:
-        (?:(?:async|private|override|static)\ )*def\ [\w.?!]+\ ?(?:[(:=\[;]|\r?$)
-      | (?:(?:export|default|public|private|protected|internal|abstract|final|static|sealed|data|open|case)\ )*
+        (?:(?:async|private|protected|override|static|final|implicit|abstract)\ )*def\ [^\s(:;]{1,100}\ ?(?:[(:=\[;\#]|\r?$)
+      | (?:(?:export|default|public|private|protected|internal|abstract|final|static|sealed|data|open|case|partial|
+            enum|value|readonly|inner)\ )*
         class\ \w+\ ?(?:[:({<;]|extends\ |implements\ |\r?$)
-      | import\ (?:static\ |type\ )?(?:[{*"'(]|\w[\w.]*(?:\ as\ \w+)?(?:,\ ?\w[\w.]*(?:\ as\ \w+)?)*[*;]*\ *(?:\r?$|\#|//)|\w+(?:,\ \S.*)?\ from\ ["'])
+      | class\ <<\ 
+      | import\ (?:static\ |type\ )?(?:[{*"'(]|\w[\w.]*(?:\ as\ \w+)?(?:,\ ?\w[\w.]*(?:\ as\ \w+)?)*[*]?\ *(?:;|\r?$|\#|//)|\w+(?:,\ \S.*)?\ from\ ["'])
       | from\ [\w.]+\ import\ 
       | for\ [\w,\ ]{1,60}\ in\ .{0,200}[\])]:
       | (?:const|let|var)\ (?:mut\ )?(?:[{\[][^=\n]{0,200}|[\w$]+(?::[^=\n]{0,80})?)\ ?=

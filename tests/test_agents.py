@@ -2197,7 +2197,8 @@ def test_plain_sentences_are_not_code(text):
     'export default class App extends Component {', 'class Main\n{', 'import numpy as np', 'import os, sys  # both',
     'import java.util.List;', 'import java.util.*;', 'from os import path', "import React, { useState } from 'react';",
     "import { a } from 'b'", 'import (\n  "fmt"\n)', '>>> import os', '+def add(a):', 'items.map(function (item) {',
-    'function greet {', 'function* ids() {', 'import os\r\nimport sys\r\n', 'class Main\r\n{', 'CREATE OR REPLACE FUNCTION add(a int)', '<?php echo 1;',
+    'function greet {', 'function* ids() {', 'import os\r\nimport sys\r\n', 'public partial class MainForm : Form\n{', 'class << self',
+    'def ==(other)', 'def save # note', 'final def name: String', 'import pdb; pdb.set_trace()', 'class Main\r\n{', 'CREATE OR REPLACE FUNCTION add(a int)', '<?php echo 1;',
     'const a = await fetch("/api");', 'let {a, b} = props', 'SELECT id, name\nFROM users WHERE id = 3;', 'select * from users',
     'UPDATE users SET name = 1', '<div class="a">hello</div>', '<br/>', '<ul>\n  <li>tea</li>\n</ul>', '<!DOCTYPE html>', '.card {\n  color: red;\n}', 'for i in range(3):\n    print(i)',
     'fn main() {', 'pub fn add(a: i32)', 'func (s *Server) Run() error {', '#include <stdio.h>', '#!/bin/bash\nls', 'if (a > b) {'])
