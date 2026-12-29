@@ -662,9 +662,9 @@ def test_a_restart_does_not_save_the_same_copy_again(monkeypatch):
     assert saved == []
 
 
-def write_rc(tmp_path, shell):
+def write_rc(tmp_path, shell, before=''):
     rc = tmp_path / {'bash': '.bashrc', 'zsh': '.zshrc'}[shell]
-    rc.write_text(f'PS1="> "; source {os.path.dirname(os.path.dirname(__file__))}/shell-hook.sh\n'
+    rc.write_text(f'{before}\nPS1="> "; source {os.path.dirname(os.path.dirname(__file__))}/shell-hook.sh\n'
                   f'HISTFILE={tmp_path}/.{shell}_history; HISTSIZE=100; SAVEHIST=100\n')
 
 
@@ -672,14 +672,14 @@ def shell_env(tmp_path):
     return {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'TERM': 'dumb', 'LANG': 'C.UTF-8'}
 
 
-def run_shell(tmp_path, shell, typed):
-    """Type lines into an interactive shell that loads shell-hook.sh, with a HOME of its own"""
+def run_shell(tmp_path, shell, typed, before='', term='dumb'):
+    """Type lines into an interactive shell that loads shell-hook.sh, with a HOME of its own; what it showed"""
     import subprocess
     if not shutil.which(shell) or not shutil.which('script'):
         pytest.skip(f'{shell} or script is not installed')
-    write_rc(tmp_path, shell)
-    subprocess.run(['script', '-qec', f'{shell} -i', '/dev/null'], input=typed.encode(), env=shell_env(tmp_path),
-                   cwd=tmp_path, capture_output=True, timeout=30)
+    write_rc(tmp_path, shell, before)
+    return subprocess.run(['script', '-qec', f'{shell} -i', '/dev/null'], input=typed.encode(), cwd=tmp_path,
+                          env={**shell_env(tmp_path), 'TERM': term}, capture_output=True, timeout=30).stdout.decode()
 
 
 @pytest.fixture
@@ -1367,3 +1367,67 @@ def test_what_counts_as_json(app, orchestrator, content, is_json):
         assert event.event_metadata['content']['is_json'] is is_json
         db.session.delete(event)
         db.session.commit()
+
+
+def test_bash_hook_saves_every_line_of_a_pasted_block(hooked, tmp_path):
+    pasted = 'mkdir sub\ncd sub\nls /nope\n echo secret\necho "a\nb"\nsleep 0.3\necho last'
+    run_shell(tmp_path, 'bash', f'HISTCONTROL=ignoreboth\n\x1b[200~{pasted}\x1b[201~\necho after\nexit\n', term='xterm')
+
+    commands = hooked.read_new_commands()[1:]
+
+    assert [c['command'] for c in commands] == [
+        'mkdir sub', 'cd sub', 'ls /nope', 'echo "a\nb"', 'sleep 0.3', 'echo last', 'echo after']
+    assert [c['exit_code'] == 0 for c in commands] == [True, True, False, True, True, True, True]
+    assert [c['cwd'] for c in commands] == [str(tmp_path)] * 2 + [str(tmp_path / 'sub')] * 5
+    assert 300 <= commands[4]['duration'] < 3000
+
+
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_shell_hook_survives_loading_the_settings_again(hooked, tmp_path, shell):
+    file = {'bash': '.bashrc', 'zsh': '.zshrc'}[shell]
+    run_shell(tmp_path, shell, f'echo one\nsource ~/{file}\necho two\nsource ~/{file}\n(exit 3)\nexit\n',
+              before="PROMPT_COMMAND='history -a'; PS0=; precmd_functions=()")
+    commands = [(c['command'], c['exit_code']) for c in hooked.read_new_commands()]
+    assert commands == [('echo one', 0), (f'source ~/{file}', 0), ('echo two', 0), (f'source ~/{file}', 0), ('(exit 3)', 3)]
+
+
+@pytest.mark.parametrize('share', ['history -a; history -n', 'history -a; history -c; history -r'])
+def test_bash_hook_leaves_commands_of_other_terminals_to_them(hooked, tmp_path, share):
+    typed = 'echo mine\necho other >> ~/.bash_history\n echo secret\necho "last"\nexit\n'
+    run_shell(tmp_path, 'bash', typed, before=f"HISTCONTROL=ignoreboth; PROMPT_COMMAND='{share}'")
+    assert [c['command'] for c in hooked.read_new_commands()] == [
+        'echo mine', 'echo other >> ~/.bash_history', 'echo "last"']
+
+
+@pytest.mark.parametrize('shell, settings', [
+    ('bash', "IFS=$'\\n'"), ('bash', 'IFS='), ('bash', 'set -u'), ('bash', 'set +B'), ('bash', 'set -f'), ('bash', 'set -e'),
+    ('bash', 'set -o posix'), ('bash', 'shopt -s nullglob failglob extglob nocasematch'),
+    ('zsh', "IFS=$'\\n'"), ('zsh', 'setopt no_unset'), ('zsh', 'setopt ignore_braces'), ('zsh', 'setopt ksh_arrays'),
+    ('zsh', 'setopt sh_word_split glob_subst'), ('zsh', 'set -e'), ('zsh', 'setopt warn_create_global warn_nested_var'),
+])
+@pytest.mark.parametrize('place', ['before', 'typed'])
+def test_shell_hook_works_whatever_the_user_has_set(hooked, tmp_path, shell, settings, place):
+    typed = 'echo one\n\n! true\necho three\nexit\n'
+    shown = run_shell(tmp_path, shell, typed if place == 'before' else f'{settings}\n{typed}',
+                      before=settings if place == 'before' else '')
+    assert [c['command'] for c in hooked.read_new_commands()][-3:] == ['echo one', '! true', 'echo three']
+    assert '__agl' not in shown
+
+
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_shell_hook_does_not_close_the_terminal_while_capture_is_off(hooked, tmp_path, shell):
+    hooked.stop()
+    assert 'still 42' in run_shell(tmp_path, shell, 'set -e\n\necho still $((6 * 7))\nexit\n')
+
+
+@pytest.mark.parametrize('shell, trap', [('bash', 'ERR'), ('zsh', 'ZERR')])
+def test_shell_hook_does_not_set_off_an_error_trap(hooked, tmp_path, shell, trap):
+    shown = run_shell(tmp_path, shell, f"trap 'echo failed $((6 * 7))' {trap}\nfalse\n\n\nexit\n")
+    assert shown.count('failed 42') == 1
+
+
+def test_bash_hook_leaves_the_last_match_and_child_shells_alone(hooked, tmp_path):
+    shown = run_shell(tmp_path, 'bash', '[[ foo123 =~ ([0-9]+) ]]\necho "<${BASH_REMATCH[1]}>"\nbash --norc\n\nexit\nexit\n',
+                      before="export PS0= PROMPT_COMMAND=:")
+    assert '<123>' in shown
+    assert 'not found' not in shown
