@@ -2039,8 +2039,35 @@ def test_a_busy_program_at_the_start_does_not_turn_copies_off(monkeypatch):
     ('Your key AlzaSyB3dE5f67 hI9KLmN2pQ4rS6t', True), ('ey}hbGciOiJIUzI1NiJ9.ey}zdWIi', True), ('glpat -aB3dE5f67hI9', True),
     ('sk-ant -api03-aB3dE5f67', True), ('AK1A QWERTY2345', True), ('AKTIA3Z4LLJ4E2AA', True), ('gl pat - 8aSmUqTYMN', True), ('npm_r6d@FEMpYds', True), ('APLKEY=aB3dE5f67', True), ('sk_live_aB3d E5f6', True),
     ('ASIA PACIFIC 2026 results', False), ('Alzamiento de 1936', False), ('npm_config_registry', False), ('pypi-package', False),
-    ('they} say (hey) keyboard', False), ('commit 3f2a9bc81d7e4f60a1b2c3d4e5f60718293a4b5c', False), ('sk-learn and hf_hub', False),
+    ('they} say (hey) keyboard', False), ('return (ex, ey)\nreturn 5', False), ('grid[ey][ex]==2', False),
+    ('ey Jonathan broke the build', False), ('Alza 3,5% en alquileres, AlzaPlus+', False), ('AKTA OSOBOWE', False),
+    ('ghp_ Personal access token, github_pat_ fine-grained, glpat- GitLab', False), ('if sk_test_mode: pass', False), ('commit 3f2a9bc81d7e4f60a1b2c3d4e5f60718293a4b5c', False), ('sk-learn and hf_hub', False),
 ])
 def test_keys_in_pictures_are_hidden_also_when_misread(text, hidden):
     from agents.ocr_agent import filter_picture_text
     assert (filter_picture_text(text) == SENSITIVE_PLACEHOLDER) == hidden
+
+
+@pytest.mark.parametrize('text, kind', [
+    ('[ERROR] disk full on server nine', 'text'), ('More functionality is planned for spring', 'text'),
+    ('{"a": [1, 2]}', 'json'), ('function add(a, b) { return a + b }', 'code'), ('<script src="a.js"></script>', 'code'),
+])
+def test_the_kind_of_a_copy_is_the_one_its_filter_finds(orchestrator, text, kind):
+    from agents.clipboard_watcher import ClipboardEventExtractor
+
+    found = orchestrator._content_metadata(text)
+    assert ClipboardEventExtractor.get_content_type(text) == kind
+    assert (found['is_json'], found['is_code']) == (kind == 'json', kind == 'code')
+
+
+def test_a_shell_in_a_container_of_another_user_is_not_an_open_terminal(monkeypatch, tmp_path):
+    from agents import command_logger
+
+    (tmp_path / 'stat').write_text(f'7 (sh) S 1 7 7 34816 7 {"0 " * 13}1 0\n')
+    (tmp_path / 'status').write_text('Name:\tsh\nNSpid:\t7\t1\n')
+    monkeypatch.setattr(command_logger.glob, 'glob', lambda pattern: [str(tmp_path)])
+    assert CommandLogger._terminals_open_since() < time.time() - 1  # One's own, as in rootless podman, may share the home
+    monkeypatch.setattr(command_logger.os, 'getuid', lambda: os.stat(tmp_path).st_uid + 1)
+    assert CommandLogger._terminals_open_since() > time.time() - 1
+    (tmp_path / 'status').write_text('Name:\tsh\nNSpid:\t7\n')  # As with sudo
+    assert CommandLogger._terminals_open_since() < time.time() - 1

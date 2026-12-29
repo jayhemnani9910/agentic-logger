@@ -3,6 +3,7 @@ Clipboard Watcher Agent
 Monitors clipboard for copy/paste events with event-driven architecture
 """
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -261,7 +262,23 @@ class ClipboardWatcher:
 
 class ClipboardEventExtractor:
     """Extract metadata from clipboard events"""
-    
+
+    @staticmethod
+    def is_code(content: str) -> bool:
+        return any(keyword in content.lower()
+                   for keyword in ('def ', 'class ', 'import ', 'function ', '<?php', '<%', '<script'))
+
+    @staticmethod
+    def is_json(content: str) -> bool:
+        # A number or a word like true is valid JSON too, but nobody calls it that
+        if not content.lstrip().startswith(('{', '[')):
+            return False
+        try:
+            json.loads(content)
+            return True
+        except (ValueError, RecursionError):  # The second for thousands of brackets inside each other
+            return False
+
     @staticmethod
     def get_content_type(content: str) -> str:
         """Determine type of clipboard content"""
@@ -277,12 +294,11 @@ class ClipboardEventExtractor:
             return 'url'
         
         # Check for code patterns
-        if any(keyword in content.lower() for keyword in 
-               ['def ', 'class ', 'import ', 'function', '<?php', '<%', '<script']):
+        if ClipboardEventExtractor.is_code(content):
             return 'code'
         
         # Check for JSON
-        if content.strip().startswith(('{', '[')):
+        if ClipboardEventExtractor.is_json(content):
             return 'json'
         
         # Check for command

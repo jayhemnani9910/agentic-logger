@@ -125,6 +125,11 @@ class CommandLogger:
                 if name != 'sh' and not name.endswith(('bash', 'zsh')):  # Also rbash; sh is bash on Fedora and Arch
                     continue
                 terminal, foreground, started = (int(fields.split()[n]) for n in (4, 5, 19))
+                # A shell in a container of another user, with a process number of its own there, has its own history
+                if os.stat(path).st_uid != os.getuid():
+                    with open(f'{path}/status') as f:
+                        if re.search(r'^NSpid:\s+\d+\s+\d', f.read(), re.MULTILINE):
+                            continue
                 # Nothing can be typed in a terminal while capture runs in it, unless in the background
                 if terminal and foreground != os.getpgrp():
                     running = time.clock_gettime(time.CLOCK_BOOTTIME) - started / os.sysconf('SC_CLK_TCK')

@@ -40,7 +40,7 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 
@@ -81,7 +81,7 @@ For zsh, `setopt INC_APPEND_HISTORY EXTENDED_HISTORY` in `~/.zshrc` does the sam
 
 The times matter. When capture cannot tell whether a command is new or ran during a pause, it leaves it out:
 
-- After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed.
+- After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed. The terminal of a container that runs under your own user counts too.
 - When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. Use the hook there.
 - A session about as long as the history limit (500 commands in plain bash, 1000 in Fedora or after zsh's first-run questions) is not saved when the shell writes it only at its exit. Save each command right away as above, or raise the limit.
 
@@ -139,7 +139,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional. Run `./setu
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
 | `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept. To change it, stop capture and move the images there first, or the old ones are neither shown nor deleted |
 | `EXCLUDE_WINDOWS` | None | More windows to save nothing from, besides private browser windows: words in the title or app name, for example `KeePassXC,My Bank` |
-| `RETENTION_DAYS` | `0` (keep everything) | Capture deletes events and images older than this many days |
+| `RETENTION_DAYS` | `0` (keep everything) | Capture deletes the copies, images, windows and commands it saved that are older than this many days. Events that agents sent to `/api/events` stay |
 
 ## API
 
