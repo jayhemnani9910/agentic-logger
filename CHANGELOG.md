@@ -49,6 +49,8 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Copied images were readable by other users.
 - A failed save lost the copy, and stopping capture could lose the last commands.
 - Commands from the seconds before a pause were lost, and the window open after a resume was missing.
+- Changing `POSTGRES_PASSWORD` while capture runs lost what came after it.
+- Stopping capture could end in "core dumped" while the search model was at work.
 - With a shell history without times, a command typed while a resume waited could be saved.
 - Closing a zsh terminal could lose its commands (`HIST_IGNORE_ALL_DUPS`) or the last ones of all terminals (`SHARE_HISTORY` without `EXTENDED_HISTORY`).
 - What was copied while a big picture was read was lost, and a picture was fetched again every second.

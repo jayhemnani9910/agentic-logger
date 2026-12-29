@@ -23,7 +23,7 @@ ALREADY_RUNNING = 75
 sys.path.append(os.path.join(ROOT, 'backend'))
 
 try:
-    from dotenv import load_dotenv
+    from dotenv import dotenv_values, load_dotenv
     # Before the agent imports, which read OLLAMA_*, IMAGE_DIR and the rest at import time;
     # only when run, so importing this file (as the tests do) never reads a real .env
     if __name__ == '__main__':
@@ -31,6 +31,7 @@ try:
 
     import psycopg2
     from flask import Flask
+    from sqlalchemy import event
     from extensions import db
     from agents.orchestrator import EventOrchestrator
     from models_extended import upgrade_schema
@@ -50,6 +51,23 @@ def database_url() -> str:
     return re.sub(r'@postgres(?=[:/])', '@localhost', url)
 
 
+def follow_password(engine, env_file: str):
+    """Connect with the password that is in .env by then: ./setup.sh may change it while capture runs"""
+    def in_file():
+        return dotenv_values(env_file).get('POSTGRES_PASSWORD') or 'postgres'
+
+    if os.getenv('POSTGRES_URL') or in_file() != (os.getenv('POSTGRES_PASSWORD') or 'postgres'):
+        return  # The password does not come from the file
+
+    @event.listens_for(engine, 'do_connect')
+    def connect(dialect, _record, args, options):
+        if (password := in_file()) != options.get('password'):
+            try:
+                return dialect.connect(*args, **{**options, 'password': password})
+            except psycopg2.OperationalError:
+                pass  # Written to the file, but ./setup.sh did not run yet: go on with the old one
+
+
 def create_db_app(postgres_url: str) -> Flask:
     """Create a minimal Flask app that owns the database connection"""
     app = Flask(__name__)
@@ -59,6 +77,7 @@ def create_db_app(postgres_url: str) -> Flask:
     db.init_app(app)
 
     with app.app_context():
+        follow_password(db.engine, os.path.join(ROOT, '.env'))
         db.create_all()
         upgrade_schema()
 
@@ -174,6 +193,8 @@ def main():
         print("\n🛑 Stopping agents...")
         if orchestrator:
             orchestrator.stop()
+            sys.stdout.flush()
+            os._exit(0)  # All is saved. Python's own exit crashes when the search model is still at work in its thread
 
 
 if __name__ == '__main__':

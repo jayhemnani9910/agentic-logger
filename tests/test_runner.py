@@ -131,3 +131,35 @@ def test_scrub_leaves_the_images_to_a_running_capture(app, monkeypatch, tmp_path
         with app.app_context():
             left.append(DeletedImage.query.filter_by(path='/x/made-up.png').count())
     assert left == [1, 0] and local_agent_runner.take_capture_lock()
+
+
+def test_capture_follows_a_password_changed_while_it_runs(monkeypatch, tmp_path):
+    import psycopg2
+    import sqlalchemy
+
+    tried = []
+
+    def connect(*args, **options):
+        tried.append(options['password'])
+        raise psycopg2.OperationalError('made up')
+
+    def passwords_tried(engine):
+        tried.clear()
+        with pytest.raises(sqlalchemy.exc.OperationalError):
+            engine.connect()
+        return list(tried)
+
+    monkeypatch.setattr(psycopg2, 'connect', connect)
+    env = tmp_path / '.env'
+    env.write_text("POSTGRES_PASSWORD='old'\n")
+    monkeypatch.setenv('POSTGRES_PASSWORD', 'old')
+    engine = sqlalchemy.create_engine(database_url())
+    local_agent_runner.follow_password(engine, str(env))
+    assert passwords_tried(engine) == ['old']
+    env.write_text("POSTGRES_PASSWORD='n$w#'\n")
+    assert passwords_tried(engine) == ['n$w#', 'old']  # The old one until ./setup.sh ran
+
+    # Given by the shell, so the file says nothing
+    engine = sqlalchemy.create_engine(database_url())
+    local_agent_runner.follow_password(engine, str(env))
+    assert passwords_tried(engine) == ['old']
