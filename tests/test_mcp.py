@@ -125,6 +125,27 @@ def test_mcp_searches_by_meaning_within_the_time_asked(history, app, monkeypatch
     assert mcp_server.search_history('ship it', by_meaning=True)['events'] == []
 
 
+def test_mcp_by_meaning_filters_a_credential_across_the_cut(history, app, monkeypatch):
+    import search
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [1.0, 0.0])
+    monkeypatch.setenv('MCP_SHARE', 'clipboard')
+    # Saved before the filter knew it, with the password around character 500
+    copy = ClipboardEvent(raw_content='mcpcut ' + 'x ' * 230 + 'postgres://admin:Madeup-Pa55phrase-12345@db.example/x',
+                          timestamp=datetime.utcnow(), embedding=[1.0, 0.0])
+    with app.app_context():
+        db.session.add(copy)
+        db.session.commit()
+        try:
+            events = mcp_server.search_history('ship it', by_meaning=True)['events']
+            assert any(event['kind'] == 'clipboard' for event in events) and 'Madeup' not in str(events)
+        finally:
+            db.session.delete(copy)
+            db.session.commit()
+
+
 def test_mcp_history_around_fills_the_places_asked_for(app, client, monkeypatch):
     from datetime import datetime, timedelta
     from extensions import db

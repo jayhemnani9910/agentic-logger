@@ -99,5 +99,9 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
             events = model.query.join(ranked, ranked.c.id == model.id).filter(ranked.c.place == 1).all()
         results += [{'type': result_type, 'event': event.to_dict(), 'similarity': similarities[getattr(event, column.key)]}
                     for event in events]
+        if kind == 'clipboard':
+            # As long as in /api/search, so the MCP server can filter it before it shortens it
+            for result, event in zip(results[-len(events):], events):
+                result['event']['text'] = (event.raw_content or '')[:1000]
     results.sort(key=lambda result: result['similarity'], reverse=True)
     return results[:limit]
