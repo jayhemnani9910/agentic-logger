@@ -56,6 +56,8 @@ class CommandLogger:
         """Initialize command logger"""
         self.bash_history_file = os.path.expanduser('~/.bash_history')
         self.zsh_history_file = os.path.expanduser('~/.zsh_history')
+        # Where zsh's own first-run questions put it
+        self.zsh_wizard_history_file = os.path.expanduser('~/.histfile')
         self.hook_dir = HOOK_DIR
         self.positions: Dict[str, int] = {}
         # The bytes just before each position, to find the place again when the shell rewrites its file
@@ -69,7 +71,8 @@ class CommandLogger:
     def _history_files(self) -> list[tuple[str, Any]]:
         """Existing history files with the parser for each"""
         return [(path, parse) for path, parse in ((self.bash_history_file, self._parse_bash_history),
-                                                  (self.zsh_history_file, self._parse_zsh_history))
+                                                  (self.zsh_history_file, self._parse_zsh_history),
+                                                  (self.zsh_wizard_history_file, self._parse_zsh_history))
                 if os.path.exists(path)]
 
     def _get_active_shell_history(self) -> Optional[str]:
@@ -129,7 +132,7 @@ class CommandLogger:
 
     def _decode(self, path: str, data: bytes) -> list[str]:
         """Lines of raw history; NUL is dropped because PostgreSQL text cannot hold it"""
-        if path == self.zsh_history_file:
+        if path != self.bash_history_file:
             data = _unmetafy(data)
         return data.decode('utf-8', errors='ignore').replace('\x00', '').rstrip('\n').split('\n')
 
@@ -230,7 +233,7 @@ class CommandLogger:
         for path, parse in self._history_files():
             try:
                 lines = self._read_new_lines(path)
-                shell = 'zsh' if path == self.zsh_history_file else 'bash'
+                shell = 'bash' if path == self.bash_history_file else 'zsh'
                 if lines and not self._hook_covers(shell, path):
                     commands.extend(parse(lines))
             except OSError as e:

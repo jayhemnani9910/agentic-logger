@@ -137,6 +137,7 @@ def logger(tmp_path):
     command_logger = CommandLogger()
     command_logger.bash_history_file = str(bash)
     command_logger.zsh_history_file = str(zsh)
+    command_logger.zsh_wizard_history_file = str(tmp_path / '.histfile')
     yield command_logger, zsh
     command_logger.stop()
 
@@ -687,6 +688,7 @@ def hooked(tmp_path):
     command_logger = CommandLogger()
     command_logger.bash_history_file = str(tmp_path / '.bash_history')
     command_logger.zsh_history_file = str(tmp_path / '.zsh_history')
+    command_logger.zsh_wizard_history_file = str(tmp_path / '.histfile')
     command_logger.hook_dir = str(tmp_path / '.local/share/agentic_logger/shell')
     command_logger.monitor_commands(check_interval=3600)
     yield command_logger
@@ -775,6 +777,7 @@ def test_commands_before_a_later_run_of_the_same_one_are_kept(tmp_path):
     command_logger = CommandLogger()
     command_logger.bash_history_file = str(tmp_path / 'bash')
     command_logger.zsh_history_file = str(tmp_path / 'none')
+    command_logger.zsh_wizard_history_file = str(tmp_path / 'none')
     history = tmp_path / 'bash'
     history.write_text('make\npwd\nls\n')
     command_logger._start_at_end(str(history))
@@ -1256,3 +1259,26 @@ def test_a_clock_set_back_during_a_command_gives_no_duration(hooked):
     with open(os.path.join(hooked.hook_dir, 'bash.1.commands'), 'w') as f:
         f.write('bash\x001767000000123\x00-19740000\x000\x00/tmp\x00make\x00')
     assert [(c['command'], c['duration']) for c in hooked.read_new_commands()] == [('make', None)]
+
+
+def test_zsh_history_where_its_first_run_questions_put_it(hooked, tmp_path):
+    (tmp_path / '.histfile').write_bytes(b': 1767000000:0;echo wizard caf\xc3\x83\x89\n')  # As zsh writes an e with accent
+    assert [(c['command'], c['shell']) for c in hooked.read_new_commands()] == [('echo wizard café', 'zsh')]
+
+
+@pytest.mark.parametrize('shell', ['bash', 'zsh'])
+def test_shell_hook_saves_a_command_once_when_a_part_of_it_exits(hooked, tmp_path, shell):
+    typed = ['(exit 9)', 'x=$(exit 3)', 'echo a | (cat; exit 2)']
+    run_shell(tmp_path, shell, '\n'.join([*typed, 'exit']) + '\n')
+    assert [(c['command'], c['exit_code']) for c in hooked.read_new_commands()] == list(zip(typed, [9, 3, 2]))
+
+
+@pytest.mark.parametrize('languages, readable', [('eng\nosd\n', True), ('afr\nosd\n', False)])
+def test_tesseract_without_english_is_reported_at_the_start(monkeypatch, capsys, languages, readable):
+    import subprocess
+    from agents.ocr_agent import OCRAgent
+
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: subprocess.CompletedProcess(
+        command, 0, 'List of available languages in "/usr/share/tessdata/" (2):\n' + languages, ''))
+    assert OCRAgent().tesseract_available is readable
+    assert ('not saved' in capsys.readouterr().out) is not readable

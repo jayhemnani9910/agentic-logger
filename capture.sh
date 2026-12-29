@@ -66,7 +66,7 @@ fi
 if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed ]; then
     echo "Installing capture dependencies (a few minutes the first time)..."
     if command -v uv &> /dev/null; then
-        [ -x .venv/bin/python ] || uv venv --python 3.11 .venv
+        [ -x .venv/bin/python ] || UV_PYTHON_DOWNLOADS=automatic uv venv --python 3.11 .venv  # Fedora turns them off
         PIP=(uv pip install --python .venv/bin/python)
     else
         # Without the venv package this fails but leaves a python behind, so look for pip

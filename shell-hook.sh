@@ -54,6 +54,8 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         }
         # A command still running when the terminal closes; its exit code is not known
         __agl_exit() {
+            # Also called when a ( ) or $( ) inside the command calls exit
+            [[ $ZSH_SUBSHELL == 0 ]] || return 0
             __agl_on zsh
             [[ -n ${__agl_command-} && $__agl_command != ' '* && $__agl_command != exit ]] && __agl_write zsh "${__agl_start:0:13}" '' "$__agl_command"
             __agl_command=

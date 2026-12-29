@@ -104,17 +104,19 @@ class OCRAgent:
         """Initialize OCR agent"""
         self.tesseract_available = self._check_tesseract()
         if not self.tesseract_available:
-            print("Warning: Tesseract OCR not found. Image OCR disabled.")
+            print("Warning: tesseract or its English text data is missing, so copied images are not saved: "
+                  "without their text they cannot be checked for passwords. See the README for the packages.")
     
     def _check_tesseract(self) -> bool:
-        """Check if Tesseract is installed"""
+        """Check if Tesseract is installed and can read English; Arch installs it without"""
         try:
             result = subprocess.run(
-                ['tesseract', '--version'],
+                ['tesseract', '--list-langs'],
                 capture_output=True,
+                text=True,
                 timeout=5
             )
-            return result.returncode == 0
+            return result.returncode == 0 and 'eng' in (result.stdout + result.stderr).split()
         except (FileNotFoundError, subprocess.SubprocessError, OSError):
             return False
 

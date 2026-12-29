@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 if [ ! -x .venv-mcp/bin/python ] || [ requirements-mcp.txt -nt .venv-mcp/.installed ]; then
     {
         if command -v uv; then
-            [ -x .venv-mcp/bin/python ] || uv venv --python 3.11 .venv-mcp
+            [ -x .venv-mcp/bin/python ] || UV_PYTHON_DOWNLOADS=automatic uv venv --python 3.11 .venv-mcp
             uv pip install --python .venv-mcp/bin/python -r requirements-mcp.txt
         else
             [ -x .venv-mcp/bin/pip ] || python3.11 -m venv .venv-mcp

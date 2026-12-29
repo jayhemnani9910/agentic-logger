@@ -30,7 +30,7 @@ To update later, run `git pull && ./setup.sh`. The pull alone is not enough: the
 
 ## Start capturing
 
-Capture runs on your machine, outside Docker, so it can see your desktop. Needs [uv](https://docs.astral.sh/uv/) or Python 3.11 with `venv` (on Ubuntu and Debian the package `python3.11-venv`).
+Capture runs on your machine, outside Docker, so it can see your desktop. Needs [uv](https://docs.astral.sh/uv/) or Python 3.11 with `venv`. Most systems have a newer Python by now; uv fetches 3.11 by itself.
 
 ```bash
 ./capture.sh
@@ -55,10 +55,10 @@ Everything else works without it. Copies saved while Ollama was off get their su
 | What | How | Needs on Linux |
 |---|---|---|
 | Clipboard text | Checked once a second | `xclip`, or `wl-clipboard` on Wayland-only sessions |
-| Copied images | Text read with OCR, image kept on disk and shown in the dashboard | `tesseract-ocr` |
+| Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords | `tesseract-ocr` (Fedora: `tesseract`, Arch: `tesseract` and `tesseract-data-eng`) |
 | Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
-| Shell commands | New lines in your bash or zsh history | Nothing extra |
+| Shell commands | New lines in `~/.bash_history`, `~/.zsh_history` or `~/.histfile` | Nothing extra; the hook below if your `HISTFILE` is another file |
 
 Shell history does not record exit codes, folders or durations. To save those too, load the optional hook at the end of `~/.bashrc` (bash 5 or newer) or `~/.zshrc`, and open your terminals anew. While one terminal uses the hook, commands from others of the same shell without it are not saved:
 
