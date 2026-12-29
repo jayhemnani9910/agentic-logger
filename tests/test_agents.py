@@ -2125,3 +2125,52 @@ esac
         assert wait_for(lambda: watcher._check_clipboard() or seen[2:] == [b'third'])
     finally:
         watcher.stop()
+
+
+def test_a_password_stays_unsaved_when_its_manager_closes(monkeypatch):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    copy = {}
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(command, 0, copy['formats' if 'TARGETS' in command else 'text'], '')
+
+    saved = []
+    watcher = ClipboardWatcher(on_change_callback=lambda data: saved.append(data['content']))
+    watcher.platform = 'xclip'
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    # GNOME keeps the text when the program closes, but only the text
+    for text, formats in [('before', 'UTF8_STRING'), ('hunter2', 'UTF8_STRING\nx-kde-passwordManagerHint'),
+                          ('hunter2', 'UTF8_STRING'), ('after', 'UTF8_STRING'), ('hunter2', 'UTF8_STRING')]:
+        copy.update(text=text, formats=formats)
+        watcher._check_clipboard()
+    assert saved == ['before', 'after']
+
+
+@pytest.mark.parametrize('title', [
+    'Bank — Mozilla Firefox Privater Modus', 'Banque — Navigation privée de Mozilla Firefox',
+    'Banco — Mozilla Firefox Navegación privada', 'Банк — Приватный просмотр Mozilla Firefox',
+    '銀行 — Mozilla Firefox プライベートブラウジング'])
+def test_private_firefox_windows_are_known_in_other_languages(title):
+    from agents.orchestrator import is_excluded
+
+    assert is_excluded({'window_title': title, 'application': 'firefox'})
+    assert not is_excluded({'window_title': 'Bank — Mozilla Firefox', 'application': 'firefox'})
+
+
+def test_a_silent_window_extension_is_reported_once(monkeypatch, capsys):
+    import subprocess
+    from agents.activity_watcher import ActivityWatcher
+
+    monkeypatch.setenv('XDG_SESSION_TYPE', 'wayland')
+    monkeypatch.setenv('XDG_CURRENT_DESKTOP', 'ubuntu:GNOME')
+    answer = {}
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: subprocess.CompletedProcess(command, *answer['now'], ''))
+    watcher = ActivityWatcher()
+    said = []
+    for answer['now'] in [(0, "('[]',)\n"), (1, ''), (1, ''), (0, "('[]',)\n")]:  # Nothing in focus is no problem
+        watcher._check_activity()
+        said.append(capsys.readouterr().out)
+    assert [bool(line) for line in said] == [False, True, False, True]
+    assert 'does not answer' in said[1] and 'windows are tracked' in said[3]

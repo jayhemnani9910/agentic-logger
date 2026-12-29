@@ -166,11 +166,13 @@ def main():
 
     # systemd and kill send SIGTERM, a closed terminal SIGHUP; stop the same way as with Ctrl+C
     stop_signals = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    stopping = []
 
     def on_stop(*_):
         # A closed terminal can send two signals; the second one must not cut the stop short
         for received in stop_signals:
             signal.signal(received, signal.SIG_IGN)
+        stopping.append(True)  # psycopg2 can swallow the exception when it comes in the middle of a query
         raise KeyboardInterrupt
     for received in stop_signals:
         signal.signal(received, on_stop)
@@ -187,8 +189,9 @@ def main():
             print("⏸️  Paused: nothing is saved until ./capture.sh resume")
         print("\nPress Ctrl+C to stop")
 
-        while orchestrator.running:
+        while orchestrator.running and not stopping:
             time.sleep(1)
+        raise KeyboardInterrupt
     except KeyboardInterrupt:
         print("\n🛑 Stopping agents...")
         if orchestrator:

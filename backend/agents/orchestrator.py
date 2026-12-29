@@ -47,9 +47,18 @@ try:
 except ValueError:
     raise SystemExit("❌ RETENTION_DAYS in .env must be a whole number of days, 0 keeps everything") from None
 
+# What private windows of Firefox say in their title on Linux, from its translations
+PRIVATE_FIREFOX = [
+    'private browsing', 'privater modus', 'navigation privée', 'navegación privada', 'navigazione anonima',
+    'navegação privativa', 'navegação privada', 'navegació privada', 'privénavigatie', 'tryb prywatny',
+    'приватный просмотр', 'приватний перегляд', 'поверително сърфиране', 'gizli gezinti', 'privat surfning',
+    'privat browsing', 'privat nettlesing', 'yksityinen selaus', 'anonymní prohlížení', 'súkromné prehliadanie',
+    'privát böngészés', 'navigare privată', 'ιδιωτική περιήγηση', 'التصفح الخاص', 'גלישה פרטית',
+    'meramban privat', 'duyệt web riêng tư', 'プライベートブラウジング', '사생활 보호 모드', '隐私浏览', '隱私瀏覽']
+
 # Nothing is saved from windows with one of these words in their title or app name. The user's own words come on
 # top, so naming a password manager does not switch private browser windows back on
-EXCLUDE_WINDOWS = ['private browsing', 'incognito', 'inprivate'] + [
+EXCLUDE_WINDOWS = PRIVATE_FIREFOX + ['incognito', 'inprivate'] + [
     word.strip().lower() for word in os.getenv('EXCLUDE_WINDOWS', '').split(',') if word.strip()]
 
 

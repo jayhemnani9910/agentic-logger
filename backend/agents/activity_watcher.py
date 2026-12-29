@@ -28,6 +28,8 @@ class ActivityWatcher:
         self.thread = None
         self.last_window = None
         self.last_app = None
+        self.window_calls_answers = True
+        self._warned = False
         self._seen: list[tuple[float, Optional[Dict[str, Any]]]] = []  # Windows of the last checks, with the time
     
     @staticmethod
@@ -48,7 +50,11 @@ class ActivityWatcher:
 
     def _read_gnome_window(self) -> Optional[tuple[str, Optional[str]]]:
         """Return (title, app name) of the focused window on GNOME Wayland"""
-        listing = self._call_window_calls('List')
+        listing = None
+        try:
+            listing = self._call_window_calls('List')
+        finally:
+            self.window_calls_answers = listing is not None
         if not listing:
             return None
 
@@ -125,7 +131,12 @@ class ActivityWatcher:
         """Check if active window changed"""
         window_info = self._get_active_window()
         self._seen = [*self._seen[-2:], (time.monotonic(), window_info)]
-        
+        if self._warned == self.window_calls_answers:
+            self._warned = not self.window_calls_answers
+            print("Warning: the 'Window Calls' GNOME extension does not answer (usual while the screen is locked). Until it "
+                  "does, no windows are saved, and copies from private or excluded windows are not left out."
+                  if self._warned else "The 'Window Calls' GNOME extension answers: windows are tracked.")
+
         if not window_info:
             return
         
@@ -159,10 +170,9 @@ class ActivityWatcher:
         if self.running:
             return
 
-        if self._get_active_window() is None:
-            if self._is_gnome_wayland():
-                print("Warning: activity tracking needs the 'Window Calls' GNOME extension. No window data will be saved.")
-            elif os.environ.get('XDG_SESSION_TYPE') == 'wayland':
+        # On GNOME Wayland each check tells whether the extension answers; no window in focus is no problem
+        if not self._is_gnome_wayland() and self._get_active_window() is None:
+            if os.environ.get('XDG_SESSION_TYPE') == 'wayland':
                 print("Warning: window tracking on Wayland works on GNOME only. No window data will be saved.")
             else:
                 print("Warning: cannot read the active window (is xdotool installed?). No window data will be saved.")

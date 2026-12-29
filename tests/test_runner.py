@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -163,3 +164,49 @@ def test_capture_follows_a_password_changed_while_it_runs(monkeypatch, tmp_path)
     engine = sqlalchemy.create_engine(database_url())
     local_agent_runner.follow_password(engine, str(env))
     assert passwords_tried(engine) == ['old']
+
+
+def test_a_stop_swallowed_during_the_start_still_stops(monkeypatch):
+    import os
+    import signal
+
+    class Orchestrator:
+        clipboard_watcher = SimpleNamespace(platform='none')
+        running, stopped = True, False
+
+        def __init__(self, *_):
+            pass
+
+        def start(self):
+            try:
+                os.kill(os.getpid(), signal.SIGINT)
+            except KeyboardInterrupt:
+                pass  # As psycopg2 does while it waits for a query
+
+        def paused(self):
+            return False
+
+        def stop(self):
+            Orchestrator.stopped = True
+
+    def leave(code):
+        raise SystemExit(code)
+
+    for name, value in {'EventOrchestrator': Orchestrator, 'create_db_app': lambda url: None, 'database_url': str,
+                        'take_capture_lock': lambda: True}.items():
+        monkeypatch.setattr(local_agent_runner, name, value)
+    monkeypatch.setattr(local_agent_runner.psycopg2, 'connect', lambda url: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(local_agent_runner.os, '_exit', leave)
+    monkeypatch.setattr(local_agent_runner.time, 'sleep', lambda seconds: pytest.fail('still running'))
+    monkeypatch.setattr(sys, 'argv', ['local_agent_runner.py'])
+    monkeypatch.setattr(sys, 'stdout', sys.stdout)
+    monkeypatch.setattr(sys, 'stderr', sys.stderr)
+    signals = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    before = [signal.getsignal(received) for received in signals]
+    try:
+        with pytest.raises(SystemExit):
+            local_agent_runner.main()
+    finally:
+        for received, handler in zip(signals, before):
+            signal.signal(received, handler)
+    assert Orchestrator.stopped

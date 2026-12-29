@@ -47,6 +47,7 @@ class ClipboardWatcher:
         self.last_clipboard_content = ""
         self.last_hash = ""
         self.failed_hash = ""
+        self.secret_hash = ""  # Of the copy marked last by a password manager
         self.failures = 0
         # When the copy handled last was made, where the desktop tells
         self.seen_stamp = b''
@@ -92,7 +93,8 @@ class ClipboardWatcher:
     def _start_wl_watch(self) -> bool:
         """False on GNOME, where wl-paste would take the focus for each check. Its watch mode ends there at once;
         elsewhere it reports the current copy, or older versions wait for the first one"""
-        watch = subprocess.Popen(['wl-paste', '--watch', 'echo'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        # wc reads all of the copy: xclip hangs when the reader of a big one goes away, and nobody can paste it then
+        watch = subprocess.Popen(['wl-paste', '--watch', 'wc', '-c'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         assert watch.stdout
         if select.select([watch.stdout], [], [], 5)[0] and not os.read(watch.stdout.fileno(), 1):
             watch.communicate()
@@ -147,7 +149,14 @@ class ClipboardWatcher:
         try:
             targets = self._list_targets()
             # Without the formats the password hint cannot be checked, so skip this check
-            if targets is None or PASSWORD_HINT in targets:
+            if targets is None:
+                return None
+            if PASSWORD_HINT in targets:
+                # GNOME keeps the text without the hint when the password manager closes. Elsewhere it is not read:
+                # some offer it for one paste only
+                secret = self._read_clipboard(targets) if self.platform == 'xclip' else None
+                if secret:
+                    self.secret_hash = self._hash(secret['content'])
                 return None
             # The program that offers a picture may have to pack it anew each time it is read
             copied_at = self._copied_at(targets)
@@ -156,6 +165,8 @@ class ClipboardWatcher:
             content = self._read_clipboard(targets)
             # Something else was copied in between, maybe a password. The next check gets it
             if content and self._list_targets() != targets:
+                return None
+            if content and self._hash(content['content']) == self.secret_hash:
                 return None
             return {**content, 'stamp': copied_at} if content else None
         except Exception as e:
