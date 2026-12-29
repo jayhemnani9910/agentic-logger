@@ -69,7 +69,8 @@ class ActivityWatcher:
     def _read_x11_window(self) -> Optional[tuple[str, Optional[str]]]:
         """Return (title, app name) of the focused window through xdotool"""
         def read(*command: str) -> Optional[str]:
-            result = subprocess.run(command, capture_output=True, timeout=2, text=True)
+            # Titles of old programs are not always UTF-8; without them an excluded window would go unnoticed
+            result = subprocess.run(command, capture_output=True, timeout=2, encoding='utf-8', errors='replace')
             return result.stdout.strip() if result.returncode == 0 else None
 
         window_id = read('xdotool', 'getactivewindow')

@@ -40,7 +40,7 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. The same goes for the start of capture. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too, and so may the first one after it, or on KDE and sway those of the first ten seconds, if the program you copied from in the pause hangs or answers slowly. The same goes for the start of capture. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
 
 While a copied text of several megabytes is checked for passwords, about a second per megabyte, only the last of the copies made meanwhile is saved.
 
@@ -141,7 +141,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional. Run `./setu
 | `CORS_ORIGINS` | `http://localhost:3000` and `http://127.0.0.1:3000` | Pages allowed to call the API; changes asked for by any other page are refused |
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to. Add to these two: the dashboard and the health check need `localhost` |
 | `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept. To change it, stop capture and move the images there first, or the old ones are neither shown nor deleted |
-| `EXCLUDE_WINDOWS` | None | More windows to save nothing from, besides private browser windows: words in the title or app name, for example `KeePassXC,My Bank` |
+| `EXCLUDE_WINDOWS` | None | More windows to save nothing from, besides private browser windows: words in the title or app name, without quotes, for example `KeePassXC,My Bank` |
 | `RETENTION_DAYS` | `0` (keep everything) | Capture deletes the copies, images, windows and commands it saved that are older than this many days. Events that agents sent to `/api/events` stay |
 
 ## API

@@ -47,6 +47,8 @@ def database_url() -> str:
     if not url:
         password = os.getenv('POSTGRES_PASSWORD') or 'postgres'
         return f'postgresql://postgres:{quote(password, safe="")}@localhost:5432/agentic_logger'
+    # psql takes this spelling, SQLAlchemy does not
+    url = re.sub(r'^postgres:', 'postgresql:', url)
     # Older setup.sh wrote the container's host name, which only resolves inside Docker
     return re.sub(r'@postgres(?=[:/])', '@localhost', url)
 

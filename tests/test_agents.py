@@ -1314,6 +1314,8 @@ def test_tesseract_without_english_is_reported_at_the_start(monkeypatch, capsys,
     ({'EXCLUDE_WINDOWS': 'KeePassXC, My Bank'}, '''from agents.orchestrator import is_excluded
 print([is_excluded({'window_title': title}) for title in ('x - Private Browsing', 'keepassxc', 'my bank', 'notes')])''',
      '[True, True, True, False]'),
+    ({'EXCLUDE_WINDOWS': 'KeePassXC,"My Bank", \'Notes\', ""'}, '''from agents.orchestrator import is_excluded
+print([is_excluded({'window_title': title}) for title in ('my bank - x', 'notes', 'mail')])''', '[True, True, False]'),
     ({'EXCLUDE_WINDOWS': ''}, '''from agents.orchestrator import is_excluded
 print(is_excluded({'window_title': '[InPrivate] page'}), is_excluded({'window_title': 'notes'}))''', 'True False'),
     ({'IMAGE_DIR': '$HOME/my shots'}, 'from agents.ocr_agent import IMAGE_DIR; print(IMAGE_DIR)', '/home/me/my shots'),
@@ -1562,6 +1564,31 @@ def test_embeddings_are_made_once_the_model_works_again(app, orchestrator, monke
     with app.app_context():
         ClipboardEvent.query.filter(ClipboardEvent.id.in_(ids)).delete()
         db.session.commit()
+
+
+def test_a_new_copy_shows_that_the_model_works_again(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    orchestrator.embeddings_work = False
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embedding', lambda text: [1.0])
+    orchestrator._process_text_event('copied when the model was back')
+    orchestrator.save_embedding(orchestrator.embedding_queue.get())
+    assert orchestrator.embeddings_work
+    with app.app_context():
+        ClipboardEvent.query.filter_by(raw_content='copied when the model was back').delete()
+        db.session.commit()
+
+
+def test_a_window_title_that_is_not_utf8_is_read(monkeypatch, tmp_path):
+    from agents.activity_watcher import ActivityWatcher
+
+    xdotool = tmp_path / 'xdotool'
+    xdotool.write_text('#!/bin/sh\n[ $1 = getactivewindow ] && echo 42 || printf "My Bank \\334bersicht\\n"\n')
+    xdotool.chmod(0o755)
+    monkeypatch.setenv('PATH', f"{tmp_path}:{os.environ['PATH']}")
+    window = ActivityWatcher()._read_x11_window()
+    assert window and window[0] == 'My Bank \ufffdbersicht'
 
 
 def test_bash_hook_keeps_a_pasted_block_apart_when_history_drops_old_repeats(hooked, tmp_path):
@@ -2134,6 +2161,23 @@ esac
         watcher.wl_watch.wait()
         (tmp_path / 'copy').write_text('third')
         assert wait_for(lambda: watcher._check_clipboard() or seen[2:] == [b'third'])
+    finally:
+        watcher.stop()
+
+
+def test_a_program_that_hangs_on_wayland_does_not_hold_up_later_copies(monkeypatch, tmp_path):
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    # Like the real one, it runs the command for one copy after the other. Here nobody ever finishes the first copy
+    (tmp_path / 'wl-paste').write_text('#!/bin/bash\nshift; "$@" < <(exec sleep 5); echo next | "$@"; exec sleep 5\n')
+    (tmp_path / 'timeout').write_text(f'#!/bin/sh\nshift; exec {shutil.which("timeout")} 0.3 "$@"\n')
+    for name in ('wl-paste', 'timeout'):
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:{os.environ["PATH"]}')
+    monkeypatch.setenv('WAYLAND_DISPLAY', 'wayland-0')
+    watcher = ClipboardWatcher()
+    try:
+        assert wait_for(lambda: watcher._copied_at([]) == b'1')
     finally:
         watcher.stop()
 

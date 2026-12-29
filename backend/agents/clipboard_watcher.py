@@ -119,7 +119,8 @@ class ClipboardWatcher:
         """False on GNOME, where wl-paste would take the focus for each check. Its watch mode ends there at once;
         elsewhere it reports the current copy, or older versions wait for the first one"""
         # wc reads all of the copy: xclip hangs when the reader of a big one goes away, and nobody can paste it then
-        watch = subprocess.Popen(['wl-paste', '--watch', 'wc', '-c'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        # The next copy is only reported once this one is read, which a program that hangs would put off for good
+        watch = subprocess.Popen(['wl-paste', '--watch', 'sh', '-c', 'timeout 10 wc -c >/dev/null; echo'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         assert watch.stdout
         if select.select([watch.stdout], [], [], 5)[0] and not os.read(watch.stdout.fileno(), 1):
             watch.communicate()
