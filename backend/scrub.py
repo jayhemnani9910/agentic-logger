@@ -3,7 +3,7 @@ Re-run the credential filter over events that are already saved
 """
 import json
 
-from agents.ocr_agent import SENSITIVE_PLACEHOLDER, WINDOW_FIELDS, filter_sensitive_content
+from agents.ocr_agent import SENSITIVE_PLACEHOLDER, WINDOW_FIELDS, filter_picture_text, filter_sensitive_content
 from extensions import db
 from images import remove_deleted_images
 from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
@@ -45,7 +45,8 @@ def _scrub_clipboard(event: ClipboardEvent) -> bool:
 
     ocr_rows = OCRResult.query.filter_by(clipboard_event_id=event.id).all()
     texts = [event.raw_content] + [ocr.extracted_text for ocr in ocr_rows]
-    if any(_filtered(text) != text for text in texts):
+    if any(_filtered(text) != text for text in texts) or (
+            event.image_path and any(filter_picture_text(text or '') != (text or '') for text in texts)):
         # The summary, tags and embedding were made from the secret too
         event.raw_content = SENSITIVE_PLACEHOLDER
         event.content_type = 'text'

@@ -80,6 +80,15 @@ SENSITIVE_PATTERNS = [
     )
 ]
 
+# In text read from a picture, long random keys have wrong letters and spaces in them, so how they begin must do.
+# A capital I may be read as l, 1 or |
+KEY_BEGINNINGS = re.compile(
+    r'\bgh[pousr]_(?:\w{2}|\s?\S{6})|\bgithub\s?_?\s?pat_|\bsk-\s?(?:ant|proj)\s?-|\bsk-[A-Za-z0-9]{16}|\bg\s?l\s?pat\s?-\s?\S{6}'
+    r'|\bAK[I1l|T]{1,2}A\s?[A-Z0-9]{6}|\bAS[I1l|]A[A-Z0-9]{8}|\bA[I1l|]{1,2}za\s?(?=\S{0,10}[A-Z0-9_-])(?:\S\s?){6}'
+    r'|\bey\s?[J3})\]|]\s?\S{6}|\b[sr]k[_ ](?:[Ll]ive|[Tt]est)[_ ]|\bx[o0]{1,2}x[a-z]\s?-\s?\w{6}|\b[Nn]pm_(?=[a-z]{0,9}[A-Z0-9])\S{8}|\bhf_(?=[a-z]{0,9}[A-Z0-9])\S{8}'
+    r'|\bSG\.\s?(?:(?=\S{0,12}\d)[\w@-]{12}|\w{16})|\bpypi-Ag|\bdo[opr]_v1_|\bwhsec_|\bshp(?:at|ca|pa|ss)_|\bAGE-SECRET-KEY'
+    r'|\bAP[I1lL|][_-]?KEY\s*[=:]\s*\S{6}')
+
 # 15 or 16 digits starting like a payment card, in one run or in the groups printed on it. Any of the spaces may be
 # missing, as in text read from a picture
 CARD_NUMBER = re.compile(r'(?<![\w.-])(?:[2-6]\d{3}(?:(?: ?\d{4}){3}|(?:-\d{4}){3})'
@@ -101,6 +110,12 @@ def filter_sensitive_content(text: str) -> str:
     if any(pattern.search(one_line) for pattern in SENSITIVE_PATTERNS) or _has_card_number(text):
         return SENSITIVE_PLACEHOLDER
     return text
+
+
+def filter_picture_text(text: str) -> str:
+    """The same for text read from a picture"""
+    return SENSITIVE_PLACEHOLDER if KEY_BEGINNINGS.search(text) else filter_sensitive_content(text)
+
 
 class OCRAgent:
     """Handle OCR processing for images with privacy controls"""
@@ -143,7 +158,7 @@ class OCRAgent:
         try:
             # Not through a file: a capture stopped meanwhile would leave the picture there, passwords and all
             result = subprocess.run(
-                ['tesseract', 'stdin', 'stdout', '-l', 'eng'],
+                ['tesseract', 'stdin', 'stdout', '-l', 'eng', '--psm', '1'],  # 1: also turned pictures
                 input=image_data,
                 capture_output=True,
                 timeout=120
@@ -198,7 +213,7 @@ class OCRAgent:
         
         result = self.process_image(image_data)
         if result and result.get('success'):
-            filtered_text = filter_sensitive_content(result['extracted_text'])
+            filtered_text = filter_picture_text(result['extracted_text'])
             if filtered_text == result['extracted_text']:
                 result['image_path'] = self._store_image(image_data)
             else:

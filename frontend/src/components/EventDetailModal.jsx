@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import './EventDetailModal.css';
 import { API_KINDS, CopyButton, apiUrl, clickable, errorMessage, formatDuration, formatWhen } from './shared';
@@ -167,11 +168,14 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted, onOpen }) =>
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
     const before = document.activeElement;
+    const page = document.getElementById('root');
     content.current?.focus();
+    page.inert = true;  // Tab stays in this window
     const handleKey = (e) => { if (e.key === 'Escape') close.current(); };
     document.addEventListener('keydown', handleKey);
     return () => {
       document.removeEventListener('keydown', handleKey);
+      page.inert = false;
       before?.focus?.();
     };
   }, []);
@@ -193,7 +197,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted, onOpen }) =>
   const Overview = OVERVIEWS[eventType];
   const tabs = { overview: '📊 Overview', nearby: '🕒 Around this moment', metadata: '⚙️ Metadata' };
 
-  return (
+  return createPortal(
     <div
       className="modal-overlay"
       // Only a click that also began here: selecting text may end outside the window
@@ -257,7 +261,8 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted, onOpen }) =>
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

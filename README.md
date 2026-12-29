@@ -55,7 +55,7 @@ Everything else works without it. Copies saved while Ollama was off get their su
 | What | How | Needs on Linux |
 |---|---|---|
 | Clipboard text | Checked once a second | `xclip`, or `wl-clipboard` on Wayland-only sessions |
-| Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords | `tesseract-ocr` (Fedora: `tesseract`, Arch: `tesseract` and `tesseract-data-eng`) |
+| Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords | `tesseract-ocr` (Fedora: `tesseract` and `tesseract-osd`, Arch: `tesseract`, `tesseract-data-eng` and `tesseract-data-osd`; without `osd`, turned pictures are not read) |
 | Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
 | Active window on other Wayland desktops | Not supported yet | |
@@ -111,7 +111,7 @@ Open any event and choose **Around this moment** to see what you copied, looked 
 > This tool records what you copy and the commands you run, and stores them unencrypted in a local database. Only run it on a machine you trust.
 
 - Nothing leaves your machine, unless you let an agent search it (see [docs/mcp.md](docs/mcp.md)). Summaries use your local Ollama, and embeddings run locally after a one-time model download.
-- Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password is **not** caught by it. Copies that a password manager marks as secret (KeePassXC, Bitwarden and others do) are skipped on Linux.
+- Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password is **not** caught by it. In a copied picture a key can be misread so badly that it is not caught. Copies that a password manager marks as secret (KeePassXC, Bitwarden and others do) are skipped on Linux.
 - Nothing is saved from windows with a word from `EXCLUDE_WINDOWS` in their title or app name, nor from private browser windows that say so in their title, as in Firefox and Edge. Chrome may not say so: pause capture first. This is about copies and window titles, not about commands typed in such a window: start those with a space (with the shell hook) or pause. It goes by the active window, so it needs window tracking to work on your desktop. The window is checked every 5 seconds, so copies made in the few seconds after leaving such a window are skipped too, but one made while you only open it for a moment may be saved: pause capture for that.
 - Delete any event from its detail view. Its image file is removed by the capture process within a minute.
 - After the filter learns a new pattern, `./scrub.sh` lists saved events it would now catch, and `./scrub.sh --apply` replaces them, with their summaries, embeddings and images.

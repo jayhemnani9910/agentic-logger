@@ -372,6 +372,23 @@ def test_comma_settings_allow_spaces(monkeypatch):
     assert env_list('TRUSTED_HOSTS', 'a,b') == ['a', 'b']
 
 
+def test_scrub_finds_misread_keys_only_in_pictures(app, tmp_path):
+    from extensions import db
+    from models_extended import ClipboardEvent
+    from scrub import scrub
+
+    with app.app_context():
+        text = 'glpat -aB3dE5f67hI9'  # Too short for a real one
+        rows = [ClipboardEvent(raw_content=text, image_path=str(tmp_path / 'key.png')), ClipboardEvent(raw_content=text)]
+        db.session.add_all(rows)
+        db.session.commit()
+        found = scrub()['clipboard']
+        assert rows[0].id in found and rows[1].id not in found
+        for row in rows:
+            db.session.delete(row)
+        db.session.commit()
+
+
 def test_scrub_handles_metadata_saved_as_text(app):
     from extensions import db
     from models_extended import ClipboardEvent

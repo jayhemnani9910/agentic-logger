@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 
-BASH_TIMESTAMP = re.compile(r'#(\d+)')
+BASH_TIMESTAMP = re.compile(r'#(\d{9,})')  # Not a typed #4521
 ZSH_ENTRY = re.compile(r': (\d+):\d+;(.*)', re.DOTALL)
 
 # Where shell-hook.sh leaves commands with their exit code, folder and duration
@@ -122,7 +122,7 @@ class CommandLogger:
             try:
                 with open(f'{path}/stat') as f:
                     name, _, fields = f.read().partition('(')[2].rpartition(')')
-                if not name.endswith(('bash', 'zsh')):  # Also rbash
+                if name != 'sh' and not name.endswith(('bash', 'zsh')):  # Also rbash; sh is bash on Fedora and Arch
                     continue
                 terminal, foreground, started = (int(fields.split()[n]) for n in (4, 5, 19))
                 # Nothing can be typed in a terminal while capture runs in it, unless in the background

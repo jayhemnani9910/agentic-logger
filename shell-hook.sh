@@ -121,9 +121,9 @@ elif [[ $- == *i* && -n ${BASH_VERSION-} && -n ${EPOCHREALTIME-} ]]; then
         else
             PROMPT_COMMAND='${__agl_dir:+__agl_precmd} && :'"${PROMPT_COMMAND:+;$PROMPT_COMMAND}"$'\n${__agl_dir:+__agl_seen}'
         fi
-    elif [[ ${PROMPT_COMMAND-} != '${__agl_dir:+__agl_precmd}'* && ${PROMPT_COMMAND[*]} != *__bp_precmd_invoke_cmd* ]]; then
+    elif [[ ${PROMPT_COMMAND-} != '${__agl_dir:+__agl_precmd}'* && ${PROMPT_COMMAND-} != __bp_precmd_invoke_cmd* ]]; then
         # Loading ~/.bashrc again put something in front. A second one is harmless: the other then has nothing to save.
-        # Not with bash-preexec, which hands on the exit code and wants to be first and last itself
+        # Not where bash-preexec is first, which hands on the exit code and wants to stay there
         PROMPT_COMMAND='${__agl_dir:+__agl_precmd} && :;'$PROMPT_COMMAND
     fi
 fi
