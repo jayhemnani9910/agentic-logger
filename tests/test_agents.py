@@ -773,7 +773,7 @@ def test_shell_hook_writes_nothing_once_capture_was_killed(hooked, tmp_path, she
     assert os.listdir(hooked.hook_dir) == ['on']
 
 
-def test_commands_in_a_history_without_duplicates_are_kept_when_they_have_times(tmp_path):
+def test_bash_history_written_anew_without_duplicates_is_not_guessed_at(tmp_path):
     command_logger = CommandLogger()
     command_logger.bash_history_file = str(tmp_path / 'bash')
     command_logger.zsh_history_file = str(tmp_path / 'none')
@@ -783,7 +783,10 @@ def test_commands_in_a_history_without_duplicates_are_kept_when_they_have_times(
     command_logger._start_at_end(str(history))
     # erasedups and history -w: the earlier ls is gone
     history.write_text('#1700000001\nmake\n#1700000002\npwd\n#1700000004\ncd project\n#1700000005\nrm -rf build\n#1700000006\nls\n')
-    assert [c['command'] for c in command_logger.read_new_commands()] == ['cd project', 'rm -rf build', 'ls']
+    assert [c['command'] for c in command_logger.read_new_commands()] == []
+    with open(history, 'a') as f:
+        f.write('#1700000007\nnext\n')
+    assert [c['command'] for c in command_logger.read_new_commands()] == ['next']
 
 
 @pytest.mark.parametrize('shell', ['bash', 'zsh'])
@@ -969,7 +972,7 @@ def test_finds_its_place_in_a_rewritten_history(logger, drop, unchanged):
     zsh.write_text(''.join((kept + new)[50:]))
     second = command_logger.read_new_commands()
 
-    assert [c['command'].split(' x')[0] for c in first + second] == [f'new {i}' for i in range(5)]
+    assert [c['command'].split(' x')[0] for c in first + second] == [f'new {i}' for i in range(0 if unchanged else 2, 5)]
 
 
 def test_a_window_that_could_not_be_saved_is_tried_again(monkeypatch):
@@ -1877,14 +1880,14 @@ def test_history_without_times_says_when_it_can_have_run(hooked, tmp_path):
     assert command['command'] == 'echo timed' and 'since' not in command
 
 
-def test_zsh_history_written_anew_without_times_gives_only_what_has_one(logger):
+def test_zsh_history_written_anew_without_times_goes_on_after_it(logger):
     command_logger, zsh = logger
     old = [f'old {n}' for n in range(200)]
     append(zsh, *old, 'c1')
     command_logger.read_new_commands()
-    # Another terminal exits: all times are gone, so nobody can tell that c2 and c3 are new. c4 comes with its time
+    # Another terminal exits: all times are gone, so nobody can tell what is new
     zsh.write_text('\n'.join([*old, 'c1', 'c2', 'c3']) + '\n: 1767000000:0;c4\n')
-    assert [c['command'] for c in command_logger.read_new_commands()] == ['c4']
+    assert [c['command'] for c in command_logger.read_new_commands()] == []
     append(zsh, 'c5')
     assert [c['command'] for c in command_logger.read_new_commands()] == ['c5']
 
@@ -1902,9 +1905,9 @@ def test_a_clock_set_back_in_a_pause_dates_the_pause_anew(orchestrator, tmp_path
 
 
 @pytest.mark.parametrize('before, after, new', [
-    # zsh with HIST_IGNORE_ALL_DUPS writes the file anew at each exit, without the older copies of what was typed again
-    ([': 1700000001:0;make', ': 1700000002:0;ls'], [': 1700000001:0;make', ': 1700000009:0;true one', ': 1700000010:0;ls'], ['true one', 'ls']),
-    # Without times nothing tells the new ones from old ones, which may be from a pause: none is saved
+    # zsh with HIST_IGNORE_ALL_DUPS writes the file anew at each exit, without the older copies of what was typed again.
+    # Nothing surely tells the new ones from old ones, which may be from a pause: none is saved
+    ([': 1700000001:0;make', ': 1700000002:0;ls'], [': 1700000001:0;make', ': 1700000009:0;true one', ': 1700000010:0;ls'], []),
     (['make', 'true in a pause', 'exit'], ['make', 'true in a pause', 'true one', 'exit'], []),
     ([': 1700000001:0;make', ': 1700000002:0;: > app.log', ': 1700000003:0;true in a pause'],
      ['make', '\\: > app.log', 'true in a pause', 'exit'], []),
@@ -1979,3 +1982,32 @@ def test_a_command_without_a_time_counts_from_when_its_terminal_was_opened(hooke
         os.kill(pid, 9)
         os.close(terminal)
         os.waitpid(pid, 0)
+
+
+def test_lines_glued_to_a_timed_bash_command_count_as_without_a_time(hooked, tmp_path, orchestrator):
+    # A terminal that writes no times closes right after one that does has written: its lines look like the same command
+    history = tmp_path / '.bash_history'
+    history.write_text('')
+    hooked._start_at_end(str(history))
+    hooked.open_since = {'bash': 1000.0, 'zsh': 1000.0}
+    history.write_text('#1700000000\ntrue timed\n#1700000001\ntrue timed\ntrue in a pause\n')
+    os.utime(history, (1700000500, 1700000500))
+    one, glued = hooked.read_new_commands()
+    assert 'since' not in one
+    assert (glued['since'], glued['until']) == (1000.0, 1700000500)
+
+
+def test_a_terminal_counts_as_open_while_capture_runs_in_its_background(hooked, tmp_path):
+    import subprocess
+    import sys
+    code = ('import os, sys; sys.path.insert(0, sys.argv[1])\n'
+            'from agents.command_logger import CommandLogger\n'
+            'print("open", CommandLogger._terminals_open_since()["bash"], flush=True)')
+    (tmp_path / 'look.py').write_text(code)
+    backend = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'backend')
+    look = f'{sys.executable} {tmp_path}/look.py {backend}'
+    started = time.time()
+    shown = subprocess.run(['script', '-qec', 'bash --norc -i', '/dev/null'], cwd=tmp_path, env=shell_env(tmp_path),
+                           input=f'sleep 1\n{look} &\nwait\nexit\n'.encode(), capture_output=True, timeout=30).stdout.decode()
+    opened = float(shown.rpartition('open ')[2].split()[0])
+    assert opened < started + 0.7  # Before the sleep; another terminal may be open since longer

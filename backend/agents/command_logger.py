@@ -12,7 +12,6 @@ from typing import Optional, Dict, Any
 
 BASH_TIMESTAMP = re.compile(r'#(\d+)')
 ZSH_ENTRY = re.compile(r': (\d+):\d+;(.*)', re.DOTALL)
-HISTORY_TIMES = re.compile(rb'^(?:#(\d+)$|: (\d+):\d+;)', re.MULTILINE)
 
 # Where shell-hook.sh leaves commands with their exit code, folder and duration
 HOOK_DIR = os.path.expanduser('~/.local/share/agentic_logger/shell')
@@ -62,8 +61,6 @@ class CommandLogger:
         self.positions: Dict[str, int] = {}
         # The bytes just before each position, to see whether the shell wrote its file anew
         self.tails: Dict[str, bytes] = {}
-        # The newest time in each file
-        self.newest: Dict[str, int] = {}
         # Per shell, the earliest a command that is written next can have run: when its oldest terminal was opened
         self.open_since = self._terminals_open_since()
         # Read from history but not saved yet
@@ -85,14 +82,10 @@ class CommandLogger:
         files = [path for path, _ in self._history_files()]
         return max(files, key=os.path.getmtime) if files else None
 
-    def _read_new_lines(self, path: str) -> tuple[list[str], Optional[int]]:
-        """
-        Complete lines added to a history file since the last read. When the shell wrote the file anew and what is new
-        cannot be told by its place: all lines, and the time a command must be newer than
-        """
+    def _read_new_lines(self, path: str) -> list[str]:
+        """Complete lines added to a history file since the last read"""
         position = self.positions.get(path, 0)
         tail = self.tails.get(path, b'')
-        newer_than = None
         with open(path, 'rb') as f:
             f.seek(max(0, position - len(tail)))
             data = f.read()
@@ -100,28 +93,23 @@ class CommandLogger:
                 f.seek(0)
                 data = f.read()
                 if not data:
-                    # Emptied, or about to be written again
+                    # About to be written again; when still empty at the next read, the user cleared it: start over
+                    self.tails[path] = tail if position else b''
                     self.positions[path] = 0
-                    return [], None
-                # The same end is still there when only the oldest lines were dropped, to keep the file at its size limit
+                    return []
+                # The same end is still there when only the oldest lines were dropped, to keep the file at its size limit.
+                # Else nothing is taken: old commands, and some from a pause, look like new ones, and may have new times
                 found = data.rfind(tail)
-                if found < 0:
-                    tail, position, newer_than = b'', 0, self.newest.get(path, 0)
-                else:
-                    position = found + len(tail)
-                    data = data[found:]
-            data = data[len(tail):]
+                position = found + len(tail) if found >= 0 else len(data)
+                tail, data = data[:position], data[position:]
+            else:
+                data = data[len(tail):]
 
         # A line still being written is left for the next read
         end = data.rfind(b'\n') + 1
         self.positions[path] = position + end
         self.tails[path] = (tail + data[:end])[-TAIL_BYTES:]
-        self.newest[path] = max(self.newest.get(path, 0), self._newest_time(data[:end]))
-        return self._decode(path, data[:end]), newer_than
-
-    @staticmethod
-    def _newest_time(data: bytes) -> int:
-        return max((int(bash or zsh) for bash, zsh in HISTORY_TIMES.findall(data)), default=0)
+        return self._decode(path, data[:end])
 
     @staticmethod
     def _terminals_open_since() -> Dict[str, float]:
@@ -133,12 +121,13 @@ class CommandLogger:
         for path in glob.glob('/proc/[0-9]*'):
             try:
                 with open(f'{path}/stat') as f:
-                    shell, _, fields = f.read().partition('(')[2].rpartition(')')
-                if shell not in oldest:
+                    name, _, fields = f.read().partition('(')[2].rpartition(')')
+                shell = 'zsh' if name.endswith('zsh') else 'bash'  # Also rbash
+                if not name.endswith(shell):
                     continue
-                session, terminal, started = (int(fields.split()[n]) for n in (3, 4, 19))
-                # Not the terminal that capture itself runs in: nothing can be typed there
-                if terminal and session != os.getsid(0) and os.stat(path).st_uid == os.getuid():
+                terminal, foreground, started = (int(fields.split()[n]) for n in (4, 5, 19))
+                # Nothing can be typed in a terminal while capture runs in it, unless in the background
+                if terminal and foreground != os.getpgrp():
                     running = time.clock_gettime(time.CLOCK_BOOTTIME) - started / os.sysconf('SC_CLK_TCK')
                     oldest[shell] = min(oldest[shell], now - running)
             except (OSError, ValueError):
@@ -147,10 +136,9 @@ class CommandLogger:
 
     def _start_at_end(self, path: str):
         with open(path, 'rb') as f:
-            data = f.read()
-        self.positions[path] = len(data)
-        self.tails[path] = data[-TAIL_BYTES:]
-        self.newest[path] = self._newest_time(data)
+            self.positions[path] = f.seek(0, os.SEEK_END)
+            f.seek(max(0, self.positions[path] - TAIL_BYTES))
+            self.tails[path] = f.read()
 
     def _decode(self, path: str, data: bytes) -> list[str]:
         """Lines of raw history; NUL is dropped because PostgreSQL text cannot hold it"""
@@ -262,17 +250,16 @@ class CommandLogger:
         open_before, self.open_since = self.open_since, self._terminals_open_since()
         for path, parse in self._history_files():
             try:
-                lines, newer_than = self._read_new_lines(path)
+                lines = self._read_new_lines(path)
                 shell = 'bash' if path == self.bash_history_file else 'zsh'
                 if lines and not self._hook_covers(shell, path):
                     written = os.path.getmtime(path)
                     for command in parse(lines):
-                        if newer_than is not None and not (
-                                command['timestamp'] and command['timestamp'] > _utc_from_epoch(newer_than)):
-                            continue
-                        if command['timestamp'] is None:
+                        # Lines from a bash that writes no times look like more lines of the command before
+                        if command['timestamp'] is None or shell == 'bash' and '\n' in command['command']:
                             # It ran before the last change of the file, but many shells write only when they exit
-                            command.update(timestamp=_utc_from_epoch(written), since=open_before[shell])
+                            command.update(timestamp=command['timestamp'] or _utc_from_epoch(written),
+                                           since=open_before[shell], until=written)
                         commands.append(command)
             except OSError as e:
                 print(f"Error reading command history {path}: {e}")

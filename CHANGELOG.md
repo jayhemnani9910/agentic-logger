@@ -56,7 +56,6 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Long links and folder names made the dashboard wider than the window.
 - With a shell history without times, a command typed while a resume waited could be saved.
 - Commands typed during a pause could be saved when their terminal was closed after it. Commands without a time that may be from a pause are now left out; the README says how to have times.
-- Closing a zsh terminal could lose its commands when the history drops duplicates and has times (`HIST_IGNORE_ALL_DUPS`, `EXTENDED_HISTORY`).
 - What was copied while a big picture was read was lost, and a picture was fetched again every second.
 - Filtered credentials were labelled as JSON.
 - Times were sent without a time zone.

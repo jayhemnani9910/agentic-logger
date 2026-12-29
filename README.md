@@ -81,8 +81,8 @@ For zsh, `setopt INC_APPEND_HISTORY EXTENDED_HISTORY` in `~/.zshrc` does the sam
 
 The times matter. When capture cannot tell whether a command is new or ran during a pause, it leaves it out:
 
-- After a pause, commands without a time are not saved from any terminal until those that were open during it are closed.
-- When the shell writes its whole history anew, as zsh does with `HIST_IGNORE_ALL_DUPS`, new commands without a time are not saved.
+- After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed.
+- When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. Use the hook there.
 
 ## How it works
 

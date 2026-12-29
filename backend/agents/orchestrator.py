@@ -252,19 +252,19 @@ class EventOrchestrator:
         # An end still to come means the clock was set back; going by it would drop everything until then
         return [(began, ended + 1) for began, ended in pauses if ended <= time.time()]
 
-    def _in_a_pause(self, since: float, started: float) -> bool:
+    def _in_a_pause(self, since: float, until: float) -> bool:
         """
         Whether a command started in a pause, or may have: without a time in the history, all that is known is that it ran
-        between since and started. One from just before a pause is read when the pause is on already
+        between since and until. One from just before a pause is read when the pause is on already
         """
         try:
             began = int(os.stat(PAUSE_FILE).st_mtime)
             # A pause that begins later than now means the clock was set back, so times say nothing
-            if started >= began or began > time.time():
+            if until >= began or began > time.time():
                 return True
         except FileNotFoundError:
             pass  # Not paused. A resume writes the pause down before it removes the file
-        return any(began <= started and since < ended for began, ended in self.past_pauses())
+        return any(began <= until and since < ended for began, ended in self.past_pauses())
 
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
@@ -562,7 +562,7 @@ class EventOrchestrator:
         """Handle command execution event"""
         # A long command started during a pause arrives when it ends, maybe after the pause. Times are whole seconds
         started = command_data['timestamp'].replace(tzinfo=timezone.utc).timestamp()
-        if self._in_a_pause(command_data.get('since', started), started):
+        if self._in_a_pause(command_data.get('since', started), command_data.get('until', started)):
             return
         command = filter_sensitive_content(command_data['command'])
         print("\n💻 Command")
