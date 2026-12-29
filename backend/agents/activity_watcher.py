@@ -134,8 +134,8 @@ class ActivityWatcher:
         
         # Check if changed
         if (current_window != self.last_window or current_app != self.last_app):
-            if self.on_change_callback:
-                self.on_change_callback(window_info)
+            if self.on_change_callback and self.on_change_callback(window_info) is False:
+                return  # Paused: when it is still open after that, it counts from then on
             # Only after the callback succeeded, so a failed save is retried on the next check
             self.last_window = current_window
             self.last_app = current_app

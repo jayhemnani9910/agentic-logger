@@ -231,6 +231,13 @@ class CommandLogger:
             commands.extend(self._read_hooked_commands())
         except (OSError, ValueError) as e:
             print(f"Error reading commands from shell-hook.sh: {e}")
+        for command in commands:
+            command['user'] = self.user
+        return commands + self._read_history()
+
+    def _read_history(self) -> list[Dict[str, Any]]:
+        """The part of read_new_commands that comes from the history files"""
+        commands = []
         for path, parse in self._history_files():
             try:
                 lines = self._read_new_lines(path)
@@ -288,9 +295,12 @@ class CommandLogger:
         self.active_history = self._get_active_shell_history()
 
         def monitor_loop():
-            while not self._stop_event.wait(check_interval):
+            stopping = False
+            while not stopping:
+                stopping = self._stop_event.wait(check_interval)
                 try:
-                    self.pending.extend(self.read_new_commands())
+                    # The next start begins at the end of the history, but reads what the hook left
+                    self.pending.extend(self._read_history() if stopping else self.read_new_commands())
                     self._deliver_pending(on_command_callback)
                 except Exception as e:
                     print(f"Error in command monitor: {e}")

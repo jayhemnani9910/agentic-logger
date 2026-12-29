@@ -48,6 +48,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - The API answered to any Host name, so a web page could read it through DNS rebinding.
 - Copied images were readable by other users.
 - A failed save lost the copy, and stopping capture could lose the last commands.
+- Commands from the seconds before a pause were lost, and the window open after a resume was missing.
 - What was copied while a big picture was read was lost, and a picture was fetched again every second.
 - Filtered credentials were labelled as JSON.
 - Times were sent without a time zone.

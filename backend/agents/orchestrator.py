@@ -252,6 +252,17 @@ class EventOrchestrator:
         # An end still to come means the clock was set back; going by it would drop everything until then
         return [(began, ended + 1) for began, ended in pauses if ended <= time.time()]
 
+    def _in_a_pause(self, started: float) -> bool:
+        """Whether a command started in a pause. One from just before is read when the pause is on already"""
+        try:
+            began = int(os.stat(PAUSE_FILE).st_mtime)
+            # A pause that begins later than now means the clock was set back, so times say nothing
+            if started >= began or began > time.time():
+                return True
+        except FileNotFoundError:
+            pass  # Not paused. A resume writes the pause down before it removes the file
+        return any(began <= started < ended for began, ended in self.past_pauses())
+
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
         # A busy machine can take longer for a check than resume waits. When there was none in that whole wait, the
@@ -509,8 +520,10 @@ class EventOrchestrator:
         self.analysis_queue.task_done()
 
     def _on_activity_event(self, activity_data: Dict[str, Any]):
-        """Handle activity change event"""
-        if self.paused() or is_excluded(activity_data):
+        """Handle activity change event. False when it came in a pause"""
+        if self.paused():
+            return False
+        if is_excluded(activity_data):
             return
         activity_data = filter_window(activity_data) or activity_data
         # Not which one: the terminal or the system log would keep it after a delete
@@ -530,7 +543,7 @@ class EventOrchestrator:
         """Handle command execution event"""
         # A long command started during a pause arrives when it ends, maybe after the pause. Times are whole seconds
         started = command_data['timestamp'].replace(tzinfo=timezone.utc).timestamp()
-        if self.paused() or any(began <= started < ended for began, ended in self.past_pauses()):
+        if self._in_a_pause(started):
             return
         command = filter_sensitive_content(command_data['command'])
         print("\n💻 Command")

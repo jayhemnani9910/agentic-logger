@@ -1769,3 +1769,66 @@ def test_stopping_saves_the_commands_already_read(logger):
     assert saving.wait(5)
     command_logger.stop()
     assert saved == ['echo one', 'echo two']
+
+
+def test_a_command_from_just_before_a_pause_is_saved(app, orchestrator, tmp_path):
+    from datetime import datetime, timedelta
+    from extensions import db
+    from models_extended import CommandEvent
+
+    pause = tmp_path / 'paused'
+    pause.touch()
+    now = int(time.time())
+
+    def command(text, began, ago):
+        os.utime(pause, (began, began))
+        orchestrator._on_command_event({'command': text, 'timestamp': datetime(1970, 1, 1) + timedelta(seconds=now - ago)})
+
+    command('edgeword before', now - 3, 4)
+    command('edgeword same second', now - 3, 3)
+    command('edgeword during', now - 3, 1)
+    command('edgeword clock set back', now + 3600, 1)
+    with app.app_context():
+        saved = CommandEvent.query.filter(CommandEvent.command.like('edgeword%')).all()
+        assert [row.command for row in saved] == ['edgeword before']
+        db.session.delete(saved[0])
+        db.session.commit()
+
+
+def test_the_window_open_after_a_pause_is_saved_then(app, orchestrator, tmp_path, monkeypatch):
+    from datetime import datetime
+    from extensions import db
+    from models_extended import ActivityEvent
+
+    watcher = orchestrator.activity_watcher
+    pause = tmp_path / 'paused'
+    for title, paused in (('edge editor', False), ('edge bank', True), ('edge terminal', True), ('edge terminal', False),
+                          ('edge terminal', False)):
+        monkeypatch.setattr(watcher, '_get_active_window', lambda title=title: {
+            'window_title': title, 'application': 'app', 'url': None, 'timestamp': datetime.utcnow()})
+        pause.touch() if paused else pause.unlink(missing_ok=True)
+        watcher._check_activity()
+    with app.app_context():
+        saved = ActivityEvent.query.filter(ActivityEvent.window_title.like('edge %')).order_by(ActivityEvent.id).all()
+        assert [row.window_title for row in saved] == ['edge editor', 'edge terminal']
+        for row in saved:
+            db.session.delete(row)
+        db.session.commit()
+
+
+def test_a_command_from_just_before_a_stop_is_saved(logger):
+    command_logger, zsh = logger
+    seen = []
+    command_logger.monitor_commands(lambda command: seen.append(command['command']), check_interval=60)
+    append(zsh, 'just before')
+    command_logger.stop()
+    assert seen == ['just before']
+
+
+def test_a_stop_leaves_the_hook_file_for_the_next_start(hooked):
+    seen = []
+    hooked.monitor_commands(lambda command: seen.append(command['command']), check_interval=60)
+    with open(os.path.join(hooked.hook_dir, 'bash.1.commands'), 'w') as f:
+        f.write('bash\x001767000000123\x005\x000\x00/tmp\x00make\x00')
+    hooked.stop()
+    assert not seen and [(c['command'], c['user']) for c in hooked.read_new_commands()] == [('make', hooked.user)]
