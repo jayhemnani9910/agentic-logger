@@ -17,10 +17,12 @@ These are the same checks CI runs, from the repo root after `./capture.sh` has m
 
 ```bash
 .venv/bin/python -m pytest tests
-ruff check --isolated --select F,E9 backend local_agent_runner.py tests
+uvx ruff@0.8.4 check --isolated --select F,E9 backend local_agent_runner.py tests
 npx pyright --pythonpath .venv/bin/python
 cd frontend && npm ci && CI=true npm run build
 ```
+
+If `npm ci` says permission denied, an older setup left the folder to root: `sudo rm -rf frontend/node_modules`.
 
 Please use made-up data in tests and screenshots, never your real clipboard or shell history.
 

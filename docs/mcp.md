@@ -29,5 +29,5 @@ Other clients want the same thing as JSON: `{"command": "/path/to/agentic-logger
 
 - The agent starts the server as its own child process and talks to it over stdin and stdout. There is no port, so there is no login or token: whoever can start it is already you.
 - It only reads. There is no tool to change or delete anything.
-- A reply holds at most 20 events, 500 characters each and about 8 KB in all. Text goes through the credential filter once more, because older rows may have been saved before a filter was added.
+- A reply holds at most 20 events, 500 characters each and about 8,000 in all, and says so when more were found than fit. Text goes through the credential filter once more, because older rows may have been saved before a filter was added.
 - These limits bind an agent that only has these tools. The API on `localhost:8000` has no login, so an agent that can run shell commands can already read everything there.

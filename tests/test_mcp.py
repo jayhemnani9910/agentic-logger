@@ -194,3 +194,32 @@ def test_mcp_history_around_keeps_what_is_nearest_when_it_does_not_fit(app, monk
 
     kept = [event['text'][:3] for event in mcp_server.history_around(when.isoformat() + 'Z')['events']]
     assert 10 < len(kept) < 20 and kept == [item['text'][:3] for item in items][-len(kept):]
+
+
+def test_mcp_says_when_a_reply_leaves_events_out(monkeypatch):
+    monkeypatch.setenv('MCP_SHARE', 'commands')
+    item = {'type': 'command', 'timestamp': '2026-01-01T00:00:00Z', 'text': 'echo ' + 'ह' * 490, 'folder': None,
+            'exit_code': 0}
+    full, rest = mcp_server.as_reply([item] * 20, 20), mcp_server.as_reply([item] * 3, 20)
+    assert 'left_out' in full and len(full['events']) < 20 and 'left_out' not in rest
+    assert len(json.dumps(full, ensure_ascii=False)) < mcp_server.MAX_REPLY + 300
+
+
+@pytest.mark.parametrize('answer, reason', [
+    (TimeoutError(), 'took too long'), (ConnectionRefusedError(), 'not running'), (b'<html>', 'is not the history API')])
+def test_mcp_gives_the_reason_when_the_api_fails(monkeypatch, answer, reason):
+    import io
+
+    def urlopen(request, timeout):
+        if isinstance(answer, Exception):
+            raise answer
+        return io.BytesIO(answer)
+
+    monkeypatch.setattr(mcp_server, 'urlopen', urlopen)
+    with pytest.raises(RuntimeError, match=reason):
+        mcp_server.search_history('word')
+
+
+def test_mcp_refuses_a_time_before_all_time_zones():
+    with pytest.raises(RuntimeError, match='must look like|Only the last'):
+        mcp_server.history_around('0001-01-01')
