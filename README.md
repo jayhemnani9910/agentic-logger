@@ -40,7 +40,9 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
+
+While a copied text of several megabytes is checked for passwords, about a second per megabyte, only the last of the copies made meanwhile is saved.
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 
@@ -83,6 +85,7 @@ The times matter. When capture cannot tell whether a command is new or ran durin
 
 - After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed. The terminal of a container that runs under your own user counts too.
 - When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. Use the hook there.
+- zsh with `SHARE_HISTORY` alone rewrites its history file when a terminal exits, and the last commands before that are not saved. Add `EXTENDED_HISTORY`, or use the hook.
 - A session about as long as the history limit (500 commands in plain bash, 1000 in Fedora or after zsh's first-run questions) is not saved when the shell writes it only at its exit. Save each command right away as above, or raise the limit.
 
 ## How it works

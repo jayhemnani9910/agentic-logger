@@ -1059,6 +1059,15 @@ def test_a_text_copied_often_counts_once_in_the_search_by_meaning(app, client, m
         db.session.add_all(copies)
         db.session.commit()
         latest = max(copy.id for copy in copies[:-1])
+        pictures = [ClipboardEvent(content_type='image', raw_content='often copied', image_path=path,
+                                   embedding=[1.0, 0.0, 0.0]) for path in ('/a.png', '/a.png', '/b.png')]
+        db.session.add_all(pictures)
+        db.session.commit()
+        found = client.post('/api/search/semantic', json={'query': 'x', 'limit': 9}).get_json()['results']
+        assert [result['event']['id'] for result in found] == [pictures[2].id, pictures[1].id, latest, copies[-1].id]
+        for picture in pictures:
+            db.session.delete(picture)
+        db.session.commit()
         found = client.post('/api/search/semantic', json={'query': 'x', 'limit': 2}).get_json()['results']
         assert [result['event']['content'] for result in found] == ['often copied', 'copied once']
         assert found[0]['event']['id'] == latest

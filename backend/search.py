@@ -59,6 +59,11 @@ def _ranked_in_python(model, wanted, query_embedding: list) -> Iterator:
     return iter(sorted(ranked, reverse=True))
 
 
+def _same(event, column) -> str:
+    """What events that count as one have in common: the picture, else the text"""
+    return getattr(event, 'image_path', None) or getattr(event, column.key)
+
+
 def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, kinds=tuple(SEARCHED),
                     hours: int = 0):
     """Rank every saved event with an embedding by cosine similarity to the query, of the last hours if given"""
@@ -83,7 +88,7 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
                 # The embedding may sit on an older event with the same text
                 wanted = column.in_(select(column).where(wanted))
         ranked = rank(model, wanted, query_embedding)
-        # A text copied many times counts once, with its latest copy, or it would fill the whole result
+        # A text or picture copied many times counts once, with its latest copy, or it would fill the whole result
         events: list = []
         similarities: dict = {}
         while len(events) < limit:
@@ -94,8 +99,8 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
             for event_id, similarity in part.items():
                 # An event deleted since is left out
                 event = loaded.get(event_id)
-                if event and len(events) < limit and getattr(event, column.key) not in similarities:
-                    similarities[getattr(event, column.key)] = similarity
+                if event and len(events) < limit and _same(event, column) not in similarities:
+                    similarities[_same(event, column)] = similarity
                     events.append(event)
         if kind != 'clipboard':
             # One of the events with the same text has the embedding; show the latest of them
@@ -104,7 +109,7 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
                 partition_by=column, order_by=(model.timestamp.desc().nullslast(), model.id.desc())).label('place')
             ranked = db.session.query(model.id, newest_first).filter(column.in_(similarities)).subquery()
             events = model.query.join(ranked, ranked.c.id == model.id).filter(ranked.c.place == 1).all()
-        results += [{'type': result_type, 'event': event.to_dict(), 'similarity': similarities[getattr(event, column.key)]}
+        results += [{'type': result_type, 'event': event.to_dict(), 'similarity': similarities[_same(event, column)]}
                     for event in events]
         if kind == 'clipboard':
             # As long as in /api/search, so the MCP server can filter it before it shortens it

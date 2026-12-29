@@ -710,6 +710,15 @@ def test_shell_hook_saves_exit_code_folder_and_duration(hooked, tmp_path, shell)
     assert hooked.read_new_commands() == []
 
 
+def test_shell_hook_knows_the_folder_a_key_binding_went_to(hooked, tmp_path):
+    (tmp_path / 'sub').mkdir()
+    run_shell(tmp_path, 'zsh', 'cd sub\necho below\n\x14echo above\nexit\n',
+              before="up() { builtin cd ..; zle reset-prompt }; zle -N up; bindkey '^T' up")
+
+    assert [(c['command'], c['cwd']) for c in hooked.read_new_commands()] == [
+        ('cd sub', str(tmp_path)), ('echo below', str(tmp_path / 'sub')), ('echo above', str(tmp_path))]
+
+
 @pytest.mark.parametrize('shell', ['bash', 'zsh'])
 def test_shell_hook_leaves_out_commands_that_start_with_a_space(hooked, tmp_path, shell):
     run_shell(tmp_path, shell, 'echo one\n echo secret\necho two\nexit\n')
@@ -2242,3 +2251,17 @@ def test_checks_that_fail_do_not_make_a_copy_look_new(monkeypatch):
     watcher._check_clipboard()
     watcher._check_clipboard()
     assert seen == [worked]
+
+
+def test_a_program_that_lists_its_formats_in_another_order_is_read(monkeypatch):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    seen = []
+    watcher = ClipboardWatcher(on_change_callback=seen.append)
+    watcher.platform = 'xclip'
+    formats = iter(['UTF8_STRING\nSTRING\n', 'STRING\nUTF8_STRING\n'])
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: subprocess.CompletedProcess(
+        command, 0, next(formats) if 'TARGETS' in command else 'a copy', ''))
+    watcher._check_clipboard()
+    assert [copy['content'] for copy in seen] == ['a copy']

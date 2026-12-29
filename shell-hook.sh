@@ -37,11 +37,12 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         zmodload zsh/datetime
         __agl_on zsh || :
         autoload -Uz add-zsh-hook
-        typeset -g __agl_command= __agl_start= __agl_pwd=$PWD
+        typeset -g __agl_command= __agl_start= __agl_pwd=
         # Each function starts with zsh's own options, whatever the user has set
         __agl_preexec() {
             emulate -L zsh
             __agl_command=$1
+            __agl_pwd=$PWD
             __agl_start=${EPOCHREALTIME/[^0-9]/}
             __agl_on zsh || :
         }
@@ -51,7 +52,6 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
             [[ -n $__agl_command && $__agl_command != ' '* ]] &&
                 __agl_write zsh "$__agl_start" "${EPOCHREALTIME/[^0-9]/}" $code "$__agl_pwd" "$__agl_command"
             __agl_command=
-            __agl_pwd=$PWD
         }
         # A command still running when the terminal closes; its exit code is not known
         __agl_exit() {
