@@ -106,6 +106,7 @@ class EventOrchestrator:
         # Whether copies may lack an embedding, and whether the last one asked for came
         self.embeddings_missing = True
         self.embeddings_work = True
+        self.embed_again_at = 0.0  # For commands and windows, after the model could not be loaded
 
         self.running = False
 
@@ -369,8 +370,13 @@ class EventOrchestrator:
                 # End the read transaction before the slow part
                 self.db.session.commit()
                 embeddings = self.llm_processor.generate_embeddings([text for _, text in newest]) if newest else None
+                if newest and not embeddings:
+                    # Without the model or the internet each try takes over a minute, and cleanup waits for it
+                    self.embed_again_at = time.monotonic() + 600
+                    break
                 self.embeddings_work = self.embeddings_work or bool(embeddings)
-                for (event_id, text), embedding in zip(newest, embeddings or []):
+                # By id, as scrub locks them: each would otherwise wait for a row the other holds
+                for (event_id, text), embedding in sorted(zip(newest, embeddings or []), key=lambda pair: pair[0][0]):
                     # Only while the text is unchanged: a scrub or delete meanwhile wins
                     embedded += model.query.filter(model.id == event_id, column == text) \
                         .update({'embedding': embedding}, synchronize_session=False)
@@ -442,7 +448,8 @@ class EventOrchestrator:
                 if self.embeddings_missing and self.embeddings_work and not self.analysis_queue.unfinished_tasks:
                     self.queue_unfinished_analysis()
                 self.queue_missing_summaries()
-                self.embed_new_texts()
+                if time.monotonic() >= self.embed_again_at:
+                    self.embed_new_texts()
             except Exception as e:
                 # The failed app context already removed its session, which rolled it back
                 print(f"   Cleanup failed: {e}")

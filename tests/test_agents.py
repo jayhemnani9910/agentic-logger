@@ -1585,18 +1585,23 @@ def test_bash_hook_works_where_the_history_date_is_read_only(hooked, tmp_path):
 
 def test_a_working_model_for_commands_brings_back_embeddings_for_copies(app, orchestrator, monkeypatch):
     from extensions import db
-    from models_extended import CommandEvent
+    from models_extended import ActivityEvent, CommandEvent
 
     orchestrator.embeddings_work = False
     with app.app_context():
         db.session.add(CommandEvent(command='echo modelback'))
         db.session.commit()
-    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embeddings', lambda texts: None)
+        db.session.add(ActivityEvent(window_title='modelback'))
+        db.session.commit()
+    tries = []
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embeddings', tries.append)
     orchestrator.embed_new_texts()
-    assert not orchestrator.embeddings_work
+    # Not once more for windows: a try without the model takes over a minute
+    assert not orchestrator.embeddings_work and len(tries) == 1 and orchestrator.embed_again_at > time.monotonic() + 500
     monkeypatch.setattr(orchestrator.llm_processor, 'generate_embeddings', lambda texts: [[0.1] * 384 for _ in texts])
     orchestrator.embed_new_texts()
     assert orchestrator.embeddings_work
     with app.app_context():
         CommandEvent.query.filter_by(command='echo modelback').delete()
+        ActivityEvent.query.filter_by(window_title='modelback').delete()
         db.session.commit()
