@@ -61,7 +61,7 @@ Everything else works without it. Copies saved while Ollama was off get their su
 | Active window on other Wayland desktops | Not supported yet | |
 | Shell commands | New lines in `~/.bash_history`, `~/.zsh_history` or `~/.histfile` | Nothing extra; the hook below if your `HISTFILE` is another file |
 
-Shell history does not record exit codes, folders or durations. To save those too, load the optional hook at the end of `~/.bashrc` (bash 5 or newer) or `~/.zshrc`, and open your terminals anew. While one terminal uses the hook, commands from others of the same shell without it are not saved:
+Shell history does not record exit codes, folders or durations. To save those too, load the optional hook at the end of `~/.bashrc` (bash 5 or newer) or `~/.zshrc`, and open your terminals anew. While one terminal uses the hook, and for a day after, commands from others of the same shell without it are not saved:
 
 ```bash
 source /path/to/agentic-logger/shell-hook.sh
@@ -69,7 +69,7 @@ source /path/to/agentic-logger/shell-hook.sh
 
 The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
-Without the hook, exit codes show as unknown.
+Without the hook, exit codes show as unknown. After removing the hook, close its terminals and run `rm ~/.local/share/agentic_logger/shell/*.hook`, so the history is read again at once.
 Bash writes history only when a shell exits, so commands show up late, and those of a terminal that is still open when capture stops are not saved. To save each command right away, add this to `~/.bashrc`:
 
 ```bash
