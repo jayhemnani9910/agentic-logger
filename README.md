@@ -73,9 +73,10 @@ Bash writes history only when a shell exits, so commands show up late. To save e
 
 ```bash
 PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND%;}; }history -a"
+HISTTIMEFORMAT="%F %T "
 ```
 
-For zsh, `setopt INC_APPEND_HISTORY` in `~/.zshrc` does the same.
+For zsh, `setopt INC_APPEND_HISTORY EXTENDED_HISTORY` in `~/.zshrc` does the same. The times are for pauses: without them, commands from the few seconds around a pause are skipped, as they may have run in it.
 Other Wayland desktops are not supported for window tracking yet.
 
 ## How it works

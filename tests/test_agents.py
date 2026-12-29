@@ -1832,3 +1832,55 @@ def test_a_stop_leaves_the_hook_file_for_the_next_start(hooked):
         f.write('bash\x001767000000123\x005\x000\x00/tmp\x00make\x00')
     hooked.stop()
     assert not seen and [(c['command'], c['user']) for c in hooked.read_new_commands()] == [('make', hooked.user)]
+
+
+def test_commands_without_a_time_are_left_out_when_a_pause_may_cover_them(orchestrator, tmp_path):
+    now = int(time.time())
+    pause = tmp_path / 'paused'
+    (tmp_path / 'paused-times').write_text(f'{now - 100} {now - 50}\n')
+    assert not orchestrator._in_a_pause(now - 110, now - 105)
+    assert orchestrator._in_a_pause(now - 110, now - 95)
+    assert orchestrator._in_a_pause(now - 52, now - 45)  # Typed while the resume waited, read after it
+    assert not orchestrator._in_a_pause(now - 47, now - 45)
+    pause.touch()
+    os.utime(pause, (now - 10, now - 10))
+    assert not orchestrator._in_a_pause(now - 15, now - 12)
+    assert orchestrator._in_a_pause(now - 15, now - 9)
+
+
+def test_history_without_times_says_when_it_can_have_run(hooked, tmp_path):
+    bash = tmp_path / '.bash_history'
+    bash.write_text('')
+    hooked._start_at_end(str(bash))
+    hooked.read_at = 1000.0
+    bash.write_text('echo plain\n')
+    os.utime(bash, (1004, 1004))
+    command, = hooked.read_new_commands()
+    assert command['since'] == 1000.0 and command['timestamp'].isoformat() == '1970-01-01T00:16:44'
+    bash.write_text('echo plain\n#1767000000\necho timed\n')
+    command, = hooked.read_new_commands()
+    assert command['command'] == 'echo timed' and 'since' not in command
+
+
+def test_zsh_history_written_anew_without_times_loses_nothing(logger):
+    command_logger, zsh = logger
+    old = [f'old {n}' for n in range(200)]
+    append(zsh, *old, 'c1')
+    command_logger.read_new_commands()
+    # Another terminal exits: all times are gone, two commands are new, and one is written after that with its time
+    zsh.write_text('\n'.join([*old, 'c1', 'c2', 'c3']) + '\n: 1767000000:0;c4\n')
+    assert [c['command'] for c in command_logger.read_new_commands()] == ['c2', 'c3', 'c4']
+    append(zsh, 'c5')
+    assert [c['command'] for c in command_logger.read_new_commands()] == ['c5']
+
+
+def test_a_clock_set_back_in_a_pause_dates_the_pause_anew(orchestrator, tmp_path):
+    orchestrator._follow_clock()
+    pause = tmp_path / 'paused'
+    pause.touch()
+    before = pause.stat().st_mtime
+    orchestrator._follow_clock()
+    assert pause.stat().st_mtime == before
+    os.utime(pause, (time.time() + 3600,) * 2)
+    orchestrator._follow_clock()
+    assert time.time() - 10 < pause.stat().st_mtime < time.time()

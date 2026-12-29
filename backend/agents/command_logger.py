@@ -12,6 +12,7 @@ from typing import Optional, Dict, Any
 
 BASH_TIMESTAMP = re.compile(r'#(\d+)')
 ZSH_ENTRY = re.compile(r': (\d+):\d+;(.*)', re.DOTALL)
+ZSH_TIMES = re.compile(rb'^: \d+:\d+;', re.MULTILINE)
 
 
 # Where shell-hook.sh leaves commands with their exit code, folder and duration
@@ -32,7 +33,7 @@ def _unmetafy(data: bytes) -> bytes:
     return re.sub(rb'\x83(.)', lambda match: bytes([match.group(1)[0] ^ 32]), data, flags=re.DOTALL)
 
 
-def _utc_from_epoch(seconds: str) -> datetime:
+def _utc_from_epoch(seconds: str | float) -> datetime:
     """Naive UTC datetime, like datetime.utcnow(), from a history timestamp; now if it is out of range"""
     try:
         return datetime.fromtimestamp(int(seconds), timezone.utc).replace(tzinfo=None)
@@ -62,6 +63,8 @@ class CommandLogger:
         self.positions: Dict[str, int] = {}
         # The bytes just before each position, to find the place again when the shell rewrites its file
         self.tails: Dict[str, bytes] = {}
+        # When the history was read last
+        self.read_at = time.time()
         # Read from history but not saved yet
         self.pending: list[Dict[str, Any]] = []
         self.active_history = None
@@ -99,6 +102,8 @@ class CommandLogger:
                     self.positions[path] = 0
                     return []
                 found = self._find_place(data, tail)
+                if found is None and path != self.bash_history_file:
+                    found = self._find_place_without_times(data, tail)
                 # Lines that cannot be told apart from old ones are skipped, except in a file that was emptied
                 position = found if found is not None else len(data) if position else 0
                 tail, data = data[:position], data[position:]
@@ -124,6 +129,17 @@ class CommandLogger:
         # That may be a later run of the same command: then new lines sit between it and the line before
         before = data.rfind(line_before) + len(line_before) if line_before and line_before in data else None
         return before if before is not None and before <= found else found + len(last_line)
+
+    @classmethod
+    def _find_place_without_times(cls, data: bytes, tail: bytes) -> Optional[int]:
+        """The same after zsh wrote its whole history anew at an exit, which drops the times unless EXTENDED_HISTORY is set"""
+        # The tail may begin in the middle of a time
+        whole_lines = tail.split(b'\n', 1)[-1] or tail
+        plain = ZSH_TIMES.sub(b'', data)
+        found = cls._find_place(plain, ZSH_TIMES.sub(b'', whole_lines))
+        if found is None:
+            return None
+        return sum(len(line) + 1 for line in data.split(b'\n')[:plain.count(b'\n', 0, found)])
 
     def _start_at_end(self, path: str):
         with open(path, 'rb') as f:
@@ -192,7 +208,7 @@ class CommandLogger:
             else:
                 entries.append((None, [line]))
 
-        return [{'command': command, 'shell': 'bash', 'timestamp': timestamp or datetime.utcnow()}
+        return [{'command': command, 'shell': 'bash', 'timestamp': timestamp}
                 for timestamp, command_lines in entries if (command := '\n'.join(command_lines).strip())]
 
     def _parse_zsh_history(self, lines: list[str]) -> list[Dict[str, Any]]:
@@ -213,7 +229,7 @@ class CommandLogger:
             if match:
                 command, timestamp = match.group(2), _utc_from_epoch(match.group(1))
             else:
-                command, timestamp = entry, datetime.utcnow()
+                command, timestamp = entry, None
 
             if command.strip():
                 commands.append({
@@ -238,12 +254,18 @@ class CommandLogger:
     def _read_history(self) -> list[Dict[str, Any]]:
         """The part of read_new_commands that comes from the history files"""
         commands = []
+        last_read, self.read_at = self.read_at, time.time()
         for path, parse in self._history_files():
             try:
                 lines = self._read_new_lines(path)
                 shell = 'bash' if path == self.bash_history_file else 'zsh'
                 if lines and not self._hook_covers(shell, path):
-                    commands.extend(parse(lines))
+                    written = os.path.getmtime(path)
+                    for command in parse(lines):
+                        if command['timestamp'] is None:
+                            # It ran somewhere between the last read and the last change of the file
+                            command.update(timestamp=_utc_from_epoch(written), since=last_read)
+                        commands.append(command)
             except OSError as e:
                 print(f"Error reading command history {path}: {e}")
         for command in commands:
@@ -290,6 +312,7 @@ class CommandLogger:
         os.chmod(self.hook_dir, 0o700)
         with open(os.path.join(self.hook_dir, 'on'), 'w') as on:
             on.write(f'{os.getpid()} {_started()}\n')
+        self.read_at = time.time()
         for path, _ in self._history_files():
             self._start_at_end(path)
         self.active_history = self._get_active_shell_history()

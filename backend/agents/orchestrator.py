@@ -252,8 +252,11 @@ class EventOrchestrator:
         # An end still to come means the clock was set back; going by it would drop everything until then
         return [(began, ended + 1) for began, ended in pauses if ended <= time.time()]
 
-    def _in_a_pause(self, started: float) -> bool:
-        """Whether a command started in a pause. One from just before is read when the pause is on already"""
+    def _in_a_pause(self, since: float, started: float) -> bool:
+        """
+        Whether a command started in a pause, or may have: without a time in the history, all that is known is that it ran
+        between since and started. One from just before a pause is read when the pause is on already
+        """
         try:
             began = int(os.stat(PAUSE_FILE).st_mtime)
             # A pause that begins later than now means the clock was set back, so times say nothing
@@ -261,7 +264,7 @@ class EventOrchestrator:
                 return True
         except FileNotFoundError:
             pass  # Not paused. A resume writes the pause down before it removes the file
-        return any(began <= started < ended for began, ended in self.past_pauses())
+        return any(began <= started and since < ended for began, ended in self.past_pauses())
 
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
@@ -472,12 +475,23 @@ class EventOrchestrator:
         except Exception as e:
             print(f"   Could not report the capture status: {e}")
 
+    @staticmethod
+    def _follow_clock():
+        """Date the pause anew when the clock was set back in it, or what runs now would look older than the pause"""
+        try:
+            now = time.time()
+            if os.stat(PAUSE_FILE).st_mtime > now:
+                os.utime(PAUSE_FILE, (now - 5, now - 5))
+        except OSError:
+            pass  # Not paused
+
     def _status_loop(self):
         """On its own, or a long cleanup would look like a capture that stopped"""
         reported, reported_at = None, 0.0
         while not self._stop_event.wait(2):
             # The dashboard hears about a pause at once, and every 30 seconds that capture is alive
             state = 'paused' if self.paused() else 'running'
+            self._follow_clock()
             # By the clock on the wall, which goes on while the laptop sleeps; abs in case it is set back
             if state != reported or abs(time.time() - reported_at) > 30:
                 self.report_status(state)
@@ -543,7 +557,7 @@ class EventOrchestrator:
         """Handle command execution event"""
         # A long command started during a pause arrives when it ends, maybe after the pause. Times are whole seconds
         started = command_data['timestamp'].replace(tzinfo=timezone.utc).timestamp()
-        if self._in_a_pause(started):
+        if self._in_a_pause(command_data.get('since', started), started):
             return
         command = filter_sensitive_content(command_data['command'])
         print("\n💻 Command")
