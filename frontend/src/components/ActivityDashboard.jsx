@@ -222,7 +222,7 @@ const ActivityDashboard = () => {
                 if (e.key === 'Enter') search(!e.shiftKey);
               }}
               className="search-input"
-              title="Press Enter to search the clipboard by meaning, Shift+Enter to find exact words anywhere"
+              title="Press Enter to search by meaning, Shift+Enter to find exact words anywhere"
             />
             <button onClick={() => search(true)} className="search-button" title="Search by meaning" aria-label="Search by meaning">🧠</button>
             <button onClick={() => search(false)} className="search-button" title="Search exact words" aria-label="Search exact words">🔍</button>
