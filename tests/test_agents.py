@@ -1893,6 +1893,11 @@ def test_a_clock_set_back_in_a_pause_dates_the_pause_anew(orchestrator, tmp_path
     ([': 1700000001:0;make', ': 1700000002:0;ls'], [': 1700000001:0;make', ': 1700000009:0;true one', ': 1700000010:0;ls'], ['true one', 'ls']),
     # The end of a loop is in many commands, so it says nothing about the place
     (['for a in 1\\', 'do ls\\', 'done', 'make'], ['for x in 2\\', 'do pwd\\', 'done', 'ls -l', 'make', 'true one'], ['true one']),
+    # zsh puts a backslash before a colon when it drops the times
+    ([': 1700000001:0;make', ': 1700000002:0;: > app.log', ': 1700000003:0;true in a pause'],
+     ['make', '\\: > app.log', 'true in a pause', 'exit', '\\: > new.log'], ['exit', ': > new.log']),
+    # The last lines were deleted by hand; the ls that is left is an older one
+    (['ls', 'true old', 'true older', *(f'true {n}' for n in range(90)), 'ls'], ['ls', 'true old', 'true older'], []),
     # Nothing old is left
     (['make', 'ls'], ['true one', 'true two'], []),
 ])

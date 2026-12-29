@@ -13,6 +13,7 @@ from typing import Optional, Dict, Any
 BASH_TIMESTAMP = re.compile(r'#(\d+)')
 ZSH_ENTRY = re.compile(r': (\d+):\d+;(.*)', re.DOTALL)
 ZSH_TIME = re.compile(rb'^: \d+:\d+;')
+ZSH_NOT_A_TIME = re.compile(rb'^\\(?=:)')  # Before a command that starts with a colon, in a history without times
 
 
 # Where shell-hook.sh leaves commands with their exit code, folder and duration
@@ -142,13 +143,16 @@ class CommandLogger:
         place = cls._after_old_lines(lines, old, {line for line in old if ZSH_TIME.match(line)})
         if place is None:
             # Without EXTENDED_HISTORY the times are dropped
-            plain, old = ([ZSH_TIME.sub(b'', line) for line in some] for some in (lines, old))
+            plain, old = ([ZSH_NOT_A_TIME.sub(b'', ZSH_TIME.sub(b'', line)) for line in some] for some in (lines, old))
             whole = b'\n'.join([b'', *plain, b''])
             found = whole.rfind(b'\n'.join([b'', *old, b'']))
             if found >= 0:
                 place = whole.count(b'\n', 0, found) + len(old)
             else:
-                place = cls._after_old_lines(plain, old, set(old) - cls._continued(old))
+                known = set(old) - cls._continued(old)
+                # When most are gone, the user deleted them, and the rest may be older runs of the same commands
+                if 2 * len(known.intersection(plain)) >= len(known):
+                    place = cls._after_old_lines(plain, old, known)
         return None if place is None else sum(len(line) + 1 for line in lines[:place])
 
     @staticmethod
@@ -259,7 +263,7 @@ class CommandLogger:
             if match:
                 command, timestamp = match.group(2), _utc_from_epoch(match.group(1))
             else:
-                command, timestamp = entry, None
+                command, timestamp = entry.removeprefix('\\') if entry.startswith('\\:') else entry, None
 
             if command.strip():
                 commands.append({
