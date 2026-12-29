@@ -166,7 +166,7 @@ def test_keeps_logging_after_history_is_trimmed(logger):
     command_logger.monitor_commands(lambda command: seen.append(command['command']), check_interval=0.05)
 
     zsh.write_text('')
-    time.sleep(0.2)
+    assert wait_for(lambda: command_logger.tails[str(zsh)] == b'')  # Seen empty twice
     append(zsh, 'after')
 
     assert wait_for(lambda: seen == ['after'])
