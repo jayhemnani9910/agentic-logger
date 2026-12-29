@@ -343,20 +343,20 @@ class EventOrchestrator:
         except Exception as e:
             print(f"   Could not report the capture status: {e}")
 
-    def _cleanup_loop(self):
-        last_retention: Optional[float] = None
-        reported, cleaned = None, time.time()
+    def _status_loop(self):
+        """On its own, or a long cleanup would look like a capture that stopped"""
+        reported, reported_at = None, 0.0
         while not self._stop_event.wait(2):
             # The dashboard hears about a pause at once, and every 30 seconds that capture is alive
             state = 'paused' if self.paused() else 'running'
             # By the clock on the wall, which goes on while the laptop sleeps; abs in case it is set back
-            due = abs(time.time() - cleaned) > 30
-            if due or state != reported:
+            if state != reported or abs(time.time() - reported_at) > 30:
                 self.report_status(state)
-                reported = state
-            if not due:
-                continue
-            cleaned = time.time()
+                reported, reported_at = state, time.time()
+
+    def _cleanup_loop(self):
+        last_retention: Optional[float] = None
+        while not self._stop_event.wait(30):
             try:
                 if RETENTION_DAYS > 0 and (last_retention is None or time.monotonic() - last_retention > 3600):
                     last_retention = time.monotonic()
@@ -445,7 +445,8 @@ class EventOrchestrator:
         self.analysis_thread.start()
         self._stop_event.clear()
         self.report_status('paused' if self.paused() else 'running')
-        threading.Thread(target=self._cleanup_loop, daemon=True).start()
+        for loop in (self._status_loop, self._cleanup_loop):
+            threading.Thread(target=loop, daemon=True).start()
         self.clipboard_watcher.start()
         self.activity_watcher.start()
         self.command_logger.monitor_commands(

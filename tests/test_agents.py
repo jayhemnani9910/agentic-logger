@@ -1185,3 +1185,39 @@ def test_what_began_in_a_pause_is_not_saved_after_it(app, orchestrator, tmp_path
         commands.delete(synchronize_session=False)
         copies.delete(synchronize_session=False)
         db.session.commit()
+
+
+def test_a_long_cleanup_does_not_hold_up_the_status(orchestrator, monkeypatch):
+    import threading
+    from agents import orchestrator as module
+
+    class QuickStop(threading.Event):
+        def wait(self, timeout=None):
+            return super().wait(0.01)
+
+    cleaning, release, reported = threading.Event(), threading.Event(), []
+    orchestrator._stop_event = QuickStop()
+    monkeypatch.setattr(module, 'RETENTION_DAYS', 0)
+    monkeypatch.setattr(orchestrator, 'paused', cleaning.is_set)
+    monkeypatch.setattr(orchestrator, 'report_status', reported.append)
+    monkeypatch.setattr(orchestrator, 'queue_missing_summaries', lambda: None)
+    monkeypatch.setattr(orchestrator, 'remove_deleted_images', lambda: (cleaning.set(), release.wait(10)))
+    monkeypatch.setattr(orchestrator.clipboard_watcher, 'start', lambda: None)
+    monkeypatch.setattr(orchestrator.activity_watcher, 'start', lambda: None)
+    monkeypatch.setattr(orchestrator.command_logger, 'monitor_commands', lambda **kwargs: None)
+    # The old loop waited for its half minute first
+    now = time.time()
+    clock = iter(range(0, 10 ** 9, 31))
+    monkeypatch.setattr(module.time, 'time', lambda: now + next(clock))
+
+    orchestrator.start()
+    try:
+        assert cleaning.wait(5)
+        deadline = time.monotonic() + 2
+        while 'paused' not in reported and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert 'paused' in reported
+    finally:
+        orchestrator._stop_event.set()
+        release.set()
+        orchestrator.analysis_queue.put(None)
