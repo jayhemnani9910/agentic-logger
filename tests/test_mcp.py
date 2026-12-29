@@ -223,3 +223,11 @@ def test_mcp_gives_the_reason_when_the_api_fails(monkeypatch, answer, reason):
 def test_mcp_refuses_a_time_before_all_time_zones():
     with pytest.raises(RuntimeError, match='must look like|Only the last'):
         mcp_server.history_around('0001-01-01')
+
+
+def test_mcp_hides_a_misread_key_from_an_older_picture(monkeypatch):
+    monkeypatch.setenv('MCP_SHARE', 'clipboard')
+    item = {'type': 'clipboard', 'timestamp': '2026-01-01T00:00:00Z', 'title': 'image: Firefox', 'app': 'Firefox',
+            'text': 'Your new key\nghp_aB3dE5f67hI9KL ImN2pQ4rS6tUBVWOxY22A4'}
+    event, = mcp_server.as_reply([item], 5)['events']
+    assert event['text'] == '[SENSITIVE_CONTENT_FILTERED]'

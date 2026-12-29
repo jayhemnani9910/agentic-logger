@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backend'))
 
-from agents.ocr_agent import filter_sensitive_content  # noqa: E402
+from agents.ocr_agent import filter_picture_text  # noqa: E402
 
 API_URL = os.getenv('AGENTIC_LOGGER_API', 'http://localhost:8000').rstrip('/')
 LOG_FILE = os.path.expanduser('~/.local/share/agentic_logger/mcp.log')
@@ -72,7 +72,7 @@ def clean(text: Optional[str]) -> str:
     text = re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]', '', text or '')
     text = ''.join(char for char in text if char in '\n\t' or unicodedata.category(char) not in ('Cc', 'Cf', 'Co', 'Cs'))
     text = re.sub('[\ufe00-\ufe0f\U000e0100-\U000e01ef]', '', text)  # Variation selectors can carry hidden text too
-    text = filter_sensitive_content(text)
+    text = filter_picture_text(text)  # The strict one: a copy may be from a picture, with a misread key
     return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + '…'
 
 
