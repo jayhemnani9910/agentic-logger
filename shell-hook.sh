@@ -78,7 +78,7 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
                 # The same number and text as before mean history left it out, as with a space in front
                 [[ $command != "$__agl_last" ]] || continue
                 __agl_last=$command
-                command=${command#*[0-9][* ] }
+                command=${command#*$'\t'[* ]}
                 [[ -n $command && $command != ' '* ]] || continue
                 if ((i + 1 < __agl_count)); then
                     __agl_write bash "${__agl_start[i]}" "${__agl_start[i + 1]}" "${__agl_code[i + 1]}" "${__agl_pwd[i]}" "$command"
@@ -89,8 +89,9 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
             __agl_count=0
             __agl_pwd=() __agl_entry=()
         } 2> /dev/null
-        # Last at each prompt, as the user's part may read commands of other terminals into the history
-        __agl_seen() { __agl_last=$(HISTTIMEFORMAT= builtin history 1); } 2> /dev/null
+        # Last at each prompt, as the user's part may read commands of other terminals into the history. By fc and not
+        # history, which puts the date in front where HISTTIMEFORMAT is read-only
+        __agl_seen() { __agl_last=$(set +o posix; builtin fc -l -0 -0); } 2> /dev/null
         __agl_seen
         __agl_precmd() {
             local code=$?
@@ -111,7 +112,7 @@ if [[ $- == *i* && -n ${ZSH_VERSION-} ]]; then
 elif [[ $- == *i* && -n ${BASH_VERSION-} && -n ${EPOCHREALTIME-} ]]; then
     # PS0 is expanded just before each command runs, also for every line of a pasted block, and prints nothing here. It
     # notes the exit code of the command before, the folder, the history entry and the start
-    [[ ${PS0-} == *__agl_count* ]] || PS0='${__agl_one:$((__agl_code[__agl_count] = $?, 0))${__agl_one/1*${__agl_pwd[__agl_count]:=$PWD}${__agl_entry[__agl_count]:=$(HISTTIMEFORMAT= builtin history 1 2> /dev/null)}/}:0}${__agl_one:$((__agl_start[__agl_count++] = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
+    [[ ${PS0-} == *__agl_count* ]] || PS0='${__agl_one:$((__agl_code[__agl_count] = $?, 0))${__agl_one/1*${__agl_pwd[__agl_count]:=$PWD}${__agl_entry[__agl_count]:=$(set +o posix; builtin fc -l -0 -0 2> /dev/null)}/}:0}${__agl_one:$((__agl_start[__agl_count++] = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
     if [[ ${PROMPT_COMMAND[*]-} != *__agl_precmd* ]]; then
         # First, so the exit code is still the command's own; && keeps it, also with set -e. A shell started from this
         # one may not have the functions

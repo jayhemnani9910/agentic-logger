@@ -74,3 +74,42 @@ def test_backup_refuses_when_capture_writes_elsewhere(backup, tmp_path, url, sav
     assert (backup(0, 'again.tar.gz').returncode == 0) is saved
     (tmp_path / '.env').write_text(f'export POSTGRES_URL={url}\n')
     assert (backup(0, 'exported.tar.gz').returncode == 0) is saved
+
+
+def test_backup_and_restore_follow_a_link_to_the_images(backup, tmp_path):
+    (tmp_path / 'pics').rename(tmp_path / 'other-drive')
+    (tmp_path / 'pics').symlink_to('other-drive')
+    assert backup(0).returncode == 0
+    with tarfile.open(tmp_path / 'saved.tar.gz') as saved:
+        assert set(saved.getnames()) == {'history.dump', f'images/{IMAGE}'}
+    later = tmp_path / 'other-drive' / ('b2' * 32 + '.png')
+    later.write_bytes(b'copied after the backup')
+    assert backup(0, 'restore', 'saved.tar.gz').returncode == 0
+    assert not later.exists() and (tmp_path / 'pics' / IMAGE).exists()
+
+
+@pytest.mark.parametrize('shown, folder', [
+    ('/home/me/shots', '/home/me/shots'), ("'/home/me/shots #1'", '/home/me/shots #1'),
+    ("'/it''s: mine'", "/it's: mine"), ('/home/$$me', '/home/$me'), ('"/home/me"', '/home/me')])
+def test_image_folder_reads_names_as_compose_shows_them(tmp_path, shown, folder):
+    shutil.copy(os.path.join(ROOT, 'image-folder.sh'), tmp_path)
+    (tmp_path / 'shown').write_text(f'        source: /other\n        target: /app\n        source: {shown}\n        target: /images\n')
+    (tmp_path / 'docker').write_text(f'#!/bin/sh\ncat {tmp_path}/shown\n')
+    (tmp_path / 'docker').chmod(0o755)
+    done = subprocess.run(['bash', 'image-folder.sh'], cwd=tmp_path, capture_output=True, text=True,
+                          env={**os.environ, 'PATH': f"{tmp_path}:{os.environ['PATH']}"})
+    assert done.stdout == f'{folder}\n'
+
+
+@pytest.mark.skipif(not shutil.which('systemd-analyze'), reason='systemd is not installed')
+def test_autostart_works_from_a_folder_with_an_odd_name(tmp_path):
+    repo = tmp_path / '100%h $x "q" \\ it\'s'
+    repo.mkdir()
+    shutil.copy(os.path.join(ROOT, 'capture.sh'), repo)
+    (tmp_path / 'systemctl').write_text('#!/bin/sh\n')
+    (tmp_path / 'systemctl').chmod(0o755)
+    subprocess.run(['bash', 'capture.sh', 'autostart', 'on'], cwd=repo, check=True, capture_output=True,
+                   env={**os.environ, 'PATH': f"{tmp_path}:{os.environ['PATH']}", 'XDG_CONFIG_HOME': str(tmp_path / 'config')})
+    service = tmp_path / 'config/systemd/user/agentic-logger.service'
+    checked = subprocess.run(['systemd-analyze', 'verify', '--user', str(service)], capture_output=True, text=True)
+    assert 'agentic-logger.service' not in checked.stderr

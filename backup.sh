@@ -14,7 +14,7 @@ IMAGES=$(./image-folder.sh)
 own() { [ ${#AS_USER[@]} = 0 ] || chown -R "$SUDO_USER:" "$@"; }
 
 # Only files capture made: the folder may hold other pictures
-captured() { find "$1" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{64}\.png' "${@:2}"; }
+captured() { find -H "$1" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{64}\.png' "${@:2}"; }
 
 # Capture can be told to use another database, which this script would silently miss
 URL=${POSTGRES_URL-$(sed -nE 's/^ *(export +)?POSTGRES_URL *= *//p' .env 2>/dev/null | tail -1 | sed 's/ #.*//' | tr -d "\"' \r" || true)}

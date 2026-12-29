@@ -1576,3 +1576,8 @@ def test_a_connection_lost_right_after_a_save_does_not_make_it_wait(app, orchest
         OCRResult.query.delete()
         assert ClipboardEvent.query.filter_by(raw_content='gapword').delete() == 1
         db.session.commit()
+
+
+def test_bash_hook_works_where_the_history_date_is_read_only(hooked, tmp_path):
+    run_shell(tmp_path, 'bash', 'echo one\n echo secret\necho "a\nb"\nexit\n', before='readonly HISTTIMEFORMAT="%F %T "')
+    assert [c['command'] for c in hooked.read_new_commands()] == ['echo one', 'echo "a\nb"']

@@ -26,6 +26,8 @@ case "$1" in
         case "$2" in
             on)
                 mkdir -p "$(dirname "$SERVICE")"
+                # These mean something to systemd, also inside quotes
+                escaped() { sed 's/[\\"]/\\&/g; s/%/%%/g' <<< "$1"; }
                 cat > "$SERVICE" <<UNIT
 [Unit]
 Description=Agentic Logger capture
@@ -34,8 +36,8 @@ After=graphical-session.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart="$PWD/capture.sh"
-Environment="PATH=$PATH"
+ExecStart=/bin/bash "$(escaped "${PWD//\$/\$\$}")/capture.sh"
+Environment="PATH=$(escaped "$PATH")"
 # The database may still be starting after a reboot
 Restart=on-failure
 RestartSec=30
