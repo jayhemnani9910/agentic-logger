@@ -369,6 +369,7 @@ class EventOrchestrator:
                 # End the read transaction before the slow part
                 self.db.session.commit()
                 embeddings = self.llm_processor.generate_embeddings([text for _, text in newest]) if newest else None
+                self.embeddings_work = self.embeddings_work or bool(embeddings)
                 for (event_id, text), embedding in zip(newest, embeddings or []):
                     # Only while the text is unchanged: a scrub or delete meanwhile wins
                     embedded += model.query.filter(model.id == event_id, column == text) \

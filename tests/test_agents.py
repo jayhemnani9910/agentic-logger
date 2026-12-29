@@ -1581,3 +1581,22 @@ def test_a_connection_lost_right_after_a_save_does_not_make_it_wait(app, orchest
 def test_bash_hook_works_where_the_history_date_is_read_only(hooked, tmp_path):
     run_shell(tmp_path, 'bash', 'echo one\n echo secret\necho "a\nb"\nexit\n', before='readonly HISTTIMEFORMAT="%F %T "')
     assert [c['command'] for c in hooked.read_new_commands()] == ['echo one', 'echo "a\nb"']
+
+
+def test_a_working_model_for_commands_brings_back_embeddings_for_copies(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import CommandEvent
+
+    orchestrator.embeddings_work = False
+    with app.app_context():
+        db.session.add(CommandEvent(command='echo modelback'))
+        db.session.commit()
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embeddings', lambda texts: None)
+    orchestrator.embed_new_texts()
+    assert not orchestrator.embeddings_work
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embeddings', lambda texts: [[0.1] * 384 for _ in texts])
+    orchestrator.embed_new_texts()
+    assert orchestrator.embeddings_work
+    with app.app_context():
+        CommandEvent.query.filter_by(command='echo modelback').delete()
+        db.session.commit()
