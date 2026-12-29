@@ -66,7 +66,7 @@ Shell history does not record exit codes, folders or durations. To save those to
 source /path/to/agentic-logger/shell-hook.sh
 ```
 
-The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never written. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
+The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
 Without the hook, exit codes show as unknown.
 Bash writes history only when a shell exits, so commands show up late. To save each command right away, add this to `~/.bashrc`:
@@ -105,7 +105,7 @@ Open any event and choose **Around this moment** to see what you copied, looked 
 
 - Nothing leaves your machine, unless you let an agent search it (see [docs/mcp.md](docs/mcp.md)). Summaries use your local Ollama, and embeddings run locally after a one-time model download.
 - Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password is **not** caught by it. Copies that a password manager marks as secret (KeePassXC, Bitwarden and others do) are skipped on Linux.
-- Nothing is saved from windows with a word from `EXCLUDE_WINDOWS` in their title or app name, nor from private browser windows that say so in their title, as in Firefox and Edge. Chrome may not say so: pause capture first. This goes by the active window, so it needs window tracking to work on your desktop. The window is checked every 5 seconds, so copies made in the few seconds after leaving such a window are skipped too, but one made while you only open it for a moment may be saved: pause capture for that.
+- Nothing is saved from windows with a word from `EXCLUDE_WINDOWS` in their title or app name, nor from private browser windows that say so in their title, as in Firefox and Edge. Chrome may not say so: pause capture first. This is about copies and window titles, not about commands typed in such a window: start those with a space (with the shell hook) or pause. It goes by the active window, so it needs window tracking to work on your desktop. The window is checked every 5 seconds, so copies made in the few seconds after leaving such a window are skipped too, but one made while you only open it for a moment may be saved: pause capture for that.
 - Delete any event from its detail view. Its image file is removed by the capture process within a minute.
 - After the filter learns a new pattern, `./scrub.sh` lists saved events it would now catch, and `./scrub.sh --apply` replaces them, with their summaries, embeddings and images.
 - All ports are published on `127.0.0.1` only, and the API answers only to `localhost` and `127.0.0.1`, so a web page cannot reach it through DNS rebinding. The API has no login, so do not expose it to a network.
@@ -127,7 +127,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional. Run `./setu
 | `OLLAMA_MODEL` | `qwen3.5:4b` | Model for summaries and tags |
 | `OLLAMA_URL` | `http://localhost:11434` | Where Ollama runs |
 | `POSTGRES_PASSWORD` | `postgres` | Database password. In single quotes if it has a `$` or `#`. Run `./setup.sh` after changing it |
-| `POSTGRES_URL` | Local Docker database | Database that capture writes to |
+| `POSTGRES_URL` | Local Docker database | Database that capture writes to. The dashboard and `./backup.sh` only know the Docker one |
 | `CORS_ORIGINS` | `http://localhost:3000` and `http://127.0.0.1:3000` | Pages allowed to call the API; changes asked for by any other page are refused |
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
 | `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept |

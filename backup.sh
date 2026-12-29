@@ -16,6 +16,13 @@ own() { [ ${#AS_USER[@]} = 0 ] || chown -R "$SUDO_USER:" "$@"; }
 # Only files capture made: the folder may hold other pictures
 captured() { find "$1" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{64}\.png' "${@:2}"; }
 
+# Capture can be told to use another database, which this script would silently miss
+URL=${POSTGRES_URL-$(sed -n 's/^ *POSTGRES_URL *= *//p' .env 2>/dev/null | tail -1 | tr -d "\"' " || true)}
+case "$URL" in
+    "" | *@localhost:5432/agentic_logger | *@127.0.0.1:5432/agentic_logger | *@postgres:5432/agentic_logger) ;;
+    *) echo "❌ POSTGRES_URL points to another database than the Docker one this script saves. Use pg_dump for it"; exit 1 ;;
+esac
+
 in_start_dir() { case "$1" in /*) echo "$1" ;; *) echo "$START_DIR/$1" ;; esac; }
 WORK=$(mktemp -d "${TMPDIR:-/var/tmp}/agentic-logger.XXXXXX")  # /tmp is often in memory, and images can be big
 trap 'rm -rf "$WORK"' EXIT

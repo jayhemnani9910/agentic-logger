@@ -51,6 +51,7 @@ class ClipboardWatcher:
         self.thread = None
         self.check_interval = check_interval
         self.platform = self._detect_platform()
+        self.previous_check = self.this_check = time.time()  # When the last two checks began
         self.fallback_polling = False
         self.xclip_process = None
         
@@ -171,6 +172,7 @@ class ClipboardWatcher:
 
     def _check_clipboard(self):
         """Check if clipboard content changed"""
+        self.previous_check, self.this_check = self.this_check, time.time()
         content_data = self._get_clipboard_content()
         
         if not content_data:

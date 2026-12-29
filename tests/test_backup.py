@@ -19,14 +19,14 @@ def backup(tmp_path):
     (tmp_path / 'pics' / 'holiday.png').write_bytes(b'not from capture')
     (tmp_path / 'bin').mkdir()
 
-    def run(tar_code, *args):
+    def run(tar_code, *args, **env):
         for path, body in (('image-folder.sh', f'echo "{tmp_path}/pics"'), ('bin/docker', 'echo dump'),
                            ('bin/tar', f'{shutil.which("tar")} "$@"; exit {tar_code}')):
             (tmp_path / path).write_text(f'#!/bin/bash\n{body}\n')
             (tmp_path / path).chmod(0o755)
         return subprocess.run(['bash', 'backup.sh', *(args or ['saved.tar.gz'])], cwd=tmp_path, input='yes\n',
                               capture_output=True, text=True,
-                              env={**os.environ, 'TMPDIR': str(tmp_path), 'PATH': f"{tmp_path}/bin:{os.environ['PATH']}"})
+                              env={**os.environ, 'TMPDIR': str(tmp_path), 'PATH': f"{tmp_path}/bin:{os.environ['PATH']}", **env})
     return run
 
 
@@ -54,3 +54,18 @@ def test_restore_leaves_other_pictures_alone(backup, tmp_path):
     assert backup(0, 'restore', 'older.tar.gz').returncode == 0
     assert (tmp_path / 'pics' / IMAGE).read_bytes() == b'from the backup'
     assert (tmp_path / 'pics' / 'holiday.png').read_bytes() == b'not from capture'
+
+
+@pytest.mark.parametrize('url, saved', [
+    ('postgresql://me:p@db.example:5432/history', False),
+    ('postgresql://postgres:postgres@localhost:5432/other', False),
+    ('postgresql://postgres:p%40@localhost:5432/agentic_logger', True),
+    ('', True),
+])
+def test_backup_refuses_when_capture_writes_elsewhere(backup, tmp_path, url, saved):
+    done = backup(0, POSTGRES_URL=url)
+    assert (done.returncode == 0) is saved and (tmp_path / 'saved.tar.gz').exists() is saved
+    if not saved:
+        assert 'POSTGRES_URL' in done.stdout and url not in done.stdout
+    (tmp_path / '.env').write_text(f'# made up\nPOSTGRES_URL="{url}"\n')
+    assert (backup(0, 'again.tar.gz').returncode == 0) is saved

@@ -6,9 +6,16 @@ cd "$(dirname "$0")"
 # ./capture.sh pause stops saving anything until ./capture.sh resume, even across restarts
 PAUSE_FILE="$HOME/.local/share/agentic_logger/paused"
 case "$1" in
-    pause) mkdir -p "$(dirname "$PAUSE_FILE")" && touch "$PAUSE_FILE" && echo "Capture paused"; exit 0 ;;
+    pause)
+        mkdir -p "$(dirname "$PAUSE_FILE")"
+        [ -e "$PAUSE_FILE" ] || touch "$PAUSE_FILE"  # Its time is when the pause began
+        echo "Capture paused"; exit 0 ;;
     # Wait one check of every watcher first, so whatever was copied while paused is seen as paused
-    resume) echo "Resuming in 6 seconds..."; sleep 6; rm -f "$PAUSE_FILE" && echo "Capture resumed"; exit 0 ;;
+    resume)
+        [ -e "$PAUSE_FILE" ] || { echo "Capture is not paused"; exit 0; }
+        echo "Resuming in 6 seconds..."; sleep 6
+        # The times of these two tell capture what belongs to the pause when it only gets to see it later
+        touch "$PAUSE_FILE-until" && mv "$PAUSE_FILE" "$PAUSE_FILE-from" && echo "Capture resumed"; exit 0 ;;
     # Start capture with the desktop session, through a systemd user service
     autostart)
         SERVICE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/agentic-logger.service"

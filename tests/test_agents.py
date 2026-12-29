@@ -1141,3 +1141,37 @@ def test_text_offered_only_under_mime_names_is_read(monkeypatch, targets, asked)
     monkeypatch.setattr(subprocess, 'run', run)
     assert watcher._get_clipboard_content()['content'] == 'copied'
     assert read == [['xclip', '-selection', 'clipboard', '-o', *asked]]
+
+
+def test_what_began_in_a_pause_is_not_saved_after_it(app, orchestrator, tmp_path):
+    from datetime import datetime, timedelta
+    from extensions import db
+    from models_extended import ClipboardEvent, CommandEvent
+
+    now = time.time()
+    for name, ago in (('from', 60), ('until', 30)):
+        (tmp_path / f'paused-{name}').touch()
+        os.utime(tmp_path / f'paused-{name}', (now - ago, now - ago))
+
+    def command(text, ago):
+        started = (datetime.utcnow() - timedelta(seconds=ago)).replace(microsecond=0)
+        orchestrator._on_command_event({'command': text, 'timestamp': started})
+
+    command('pausetest before', 65)
+    command('pausetest long one', 45)  # Still ran when the pause ended
+    command('pausetest after', 5)
+
+    watcher = orchestrator.clipboard_watcher
+    watcher.previous_check = now - 50  # Busy with a big image since then
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied in the pause'})
+    watcher.previous_check = now - 1
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied after it'})
+
+    with app.app_context():
+        commands = CommandEvent.query.filter(CommandEvent.command.like('pausetest%'))
+        copies = ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('pausetest%'))
+        assert [c.command for c in commands.order_by(CommandEvent.id)] == ['pausetest before', 'pausetest after']
+        assert [c.raw_content for c in copies] == ['pausetest copied after it']
+        commands.delete(synchronize_session=False)
+        copies.delete(synchronize_session=False)
+        db.session.commit()

@@ -7,7 +7,7 @@ import os
 import queue
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy import Text, cast, exists, func, or_
@@ -149,9 +149,18 @@ class EventOrchestrator:
     def paused() -> bool:
         return os.path.exists(PAUSE_FILE)
 
+    @staticmethod
+    def last_pause() -> Tuple[float, float]:
+        """When the last pause began and ended, as ./capture.sh resume left it"""
+        try:
+            return os.path.getmtime(f'{PAUSE_FILE}-from'), os.path.getmtime(f'{PAUSE_FILE}-until')
+        except OSError:
+            return 0, 0
+
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
-        if self.paused():
+        # Reading a big image can take longer than resume waits; the next copy seen may then be from the pause
+        if self.paused() or self.clipboard_watcher.previous_check < self.last_pause()[1]:
             return
         print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
 
@@ -398,7 +407,10 @@ class EventOrchestrator:
 
     def _on_command_event(self, command_data: Dict[str, Any]):
         """Handle command execution event"""
-        if self.paused():
+        # A long command started during a pause arrives when it ends, maybe after the pause. Times are whole seconds
+        started = command_data['timestamp'].replace(tzinfo=timezone.utc).timestamp()
+        pause_began, pause_ended = self.last_pause()
+        if self.paused() or int(pause_began) <= started < pause_ended:
             return
         command = filter_sensitive_content(command_data['command'])
         print("\n💻 Command")
