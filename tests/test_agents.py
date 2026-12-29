@@ -1751,3 +1751,21 @@ def test_copying_an_image_again_does_not_write_its_file_again(monkeypatch, tmp_p
     ocr_agent.OCRAgent._store_image(b'png')
     with open(path, 'rb') as image:
         assert image.read() == b'png'
+
+
+def test_stopping_saves_the_commands_already_read(logger):
+    import threading
+
+    command_logger, zsh = logger
+    saving, saved = threading.Event(), []
+
+    def save(command):
+        saving.set()
+        time.sleep(0.1)
+        saved.append(command['command'])
+
+    command_logger.monitor_commands(save, check_interval=0.05)
+    command_logger.read_new_commands = lambda: [{'command': 'echo one'}, {'command': 'echo two'}] if not saving.is_set() else []
+    assert saving.wait(5)
+    command_logger.stop()
+    assert saved == ['echo one', 'echo two']

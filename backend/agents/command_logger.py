@@ -66,6 +66,7 @@ class CommandLogger:
         self.pending: list[Dict[str, Any]] = []
         self.active_history = None
         self.user = getpass.getuser()
+        self.thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
 
     def _history_files(self) -> list[tuple[str, Any]]:
@@ -294,15 +295,17 @@ class CommandLogger:
                 except Exception as e:
                     print(f"Error in command monitor: {e}")
 
-        thread = threading.Thread(target=monitor_loop, daemon=True)
-        thread.start()
-        return thread
+        self.thread = threading.Thread(target=monitor_loop, daemon=True)
+        self.thread.start()
 
     def stop(self):
         """Stop monitoring commands"""
         self._stop_event.set()
         if os.path.exists(on := os.path.join(self.hook_dir, 'on')):
             os.remove(on)
+        # Commands taken from the hook's file are nowhere else until they are saved, a tenth of a second for each
+        if self.thread:
+            self.thread.join(timeout=10)
 
 
 if __name__ == '__main__':

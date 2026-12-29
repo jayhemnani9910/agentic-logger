@@ -47,7 +47,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Credentials in names like `POSTGRES_PASSWORD=`, in URLs, in `curl -u`, and in window titles were saved.
 - The API answered to any Host name, so a web page could read it through DNS rebinding.
 - Copied images were readable by other users.
-- A failed save lost the copy.
+- A failed save lost the copy, and stopping capture could lose the last commands.
 - What was copied while a big picture was read was lost, and a picture was fetched again every second.
 - Filtered credentials were labelled as JSON.
 - Times were sent without a time zone.
