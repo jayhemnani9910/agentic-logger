@@ -69,6 +69,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - A long document pasted into the search kept the database busy for minutes; 100 words is the most now.
 - The detail window closed when a text selection ended outside it.
 - Text with thousands of nested brackets was not saved.
+- `npm ci` failed after `./setup.sh`, because the dashboard container left `node_modules` to root.
 - Copies and windows were lost while the database was away; capture keeps them now and saves them when it is back.
 - Copies made while the embedding model was missing stayed out of semantic search until capture started again.
 

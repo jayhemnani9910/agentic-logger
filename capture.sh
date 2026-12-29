@@ -72,12 +72,14 @@ fi
 if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed ]; then
     echo "Installing capture dependencies (a few minutes the first time)..."
     if command -v uv &> /dev/null; then
-        [ -x .venv/bin/python ] || UV_PYTHON_DOWNLOADS=automatic uv venv --python 3.11 .venv  # Fedora turns them off
+        # Fedora turns the downloads off. Clear, as an update of the system may have taken away the Python of an old one
+        [ -x .venv/bin/python ] || UV_PYTHON_DOWNLOADS=automatic UV_VENV_CLEAR=1 uv venv --python 3.11 .venv
         PIP=(uv pip install --python .venv/bin/python)
     else
-        # Without the venv package this fails but leaves a python behind, so look for pip
-        [ -x .venv/bin/pip ] || python3.11 -m venv .venv
-        PIP=(.venv/bin/pip install)
+        # Without the venv package this fails but leaves a python behind, so look for pip. Not for bin/pip, which stops
+        # working when this folder is moved
+        .venv/bin/python -m pip --version &> /dev/null || python3.11 -m venv --clear .venv
+        PIP=(.venv/bin/python -m pip install)
     fi
     "${PIP[@]}" torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
     "${PIP[@]}" -r backend/requirements.txt

@@ -52,18 +52,20 @@ fi
 
 FILE=$(in_start_dir "${1:-agentic-logger-$(date +%Y-%m-%d-%H%M).tar.gz}")
 [ ! -e "$FILE" ] || { echo "❌ $FILE already exists"; exit 1; }
-# Under another name until it is complete, so a failed backup never looks like a good one
-trap 'rm -rf "$WORK" "$FILE.part"' EXIT
+# Under another name until it is complete, so a failed backup never looks like a good one. Its own, as another may run
+PART=$FILE.$$.part
+trap 'rm -rf "$WORK" "$PART"' EXIT
 docker compose exec -T postgres pg_dump -U postgres -Fc agentic_logger > "$WORK/history.dump"
 if [ -d "$IMAGES" ]; then
     captured "$IMAGES" -printf '%f\0' > "$WORK/names"
     # An image may be deleted meanwhile, which is fine; an error here is a real failure
-    tar czf "$FILE.part" --ignore-failed-read --transform 's,^\([0-9a-f]*\.png\)$,images/\1,' \
+    tar czf "$PART" --ignore-failed-read --transform 's,^\([0-9a-f]*\.png\)$,images/\1,' \
         -C "$WORK" history.dump -C "$IMAGES" --null --files-from="$WORK/names" || [ $? = 1 ]
 else
     echo "No image folder at $IMAGES, saving the history alone"
-    tar czf "$FILE.part" -C "$WORK" history.dump
+    tar czf "$PART" -C "$WORK" history.dump
 fi
-own "$FILE.part"
-mv "$FILE.part" "$FILE"
+own "$PART"
+mv -n "$PART" "$FILE"
+[ ! -e "$PART" ] || { echo "❌ Another backup was saved to $FILE meanwhile"; exit 1; }
 echo "✅ Saved to $FILE ($(du -h "$FILE" | cut -f1)). It is not encrypted, so keep it somewhere private."

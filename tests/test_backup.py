@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -88,12 +89,17 @@ def test_backup_and_restore_follow_a_link_to_the_images(backup, tmp_path):
     assert not later.exists() and (tmp_path / 'pics' / IMAGE).exists()
 
 
-@pytest.mark.parametrize('shown, folder', [
-    ('/home/me/shots', '/home/me/shots'), ("'/home/me/shots #1'", '/home/me/shots #1'),
-    ("'/it''s: mine'", "/it's: mine"), ('/home/$$me', '/home/$me'), ('"/home/me"', '/home/me')])
-def test_image_folder_reads_names_as_compose_shows_them(tmp_path, shown, folder):
+@pytest.mark.parametrize('folder', [
+    '/home/me/shots', "/it's: mine #1", '/home/$me', '/a "b" \\ c', '/R&D <x>', '/home/me/📷',
+    '/media/me/Seagate Backup Plus Drive/Pictures and Screenshots/Agentic Logger/Clipboard images and more'])
+def test_image_folder_reads_names_as_compose_shows_them(tmp_path, folder):
     shutil.copy(os.path.join(ROOT, 'image-folder.sh'), tmp_path)
-    (tmp_path / 'shown').write_text(f'        source: /other\n        target: /app\n        source: {shown}\n        target: /images\n')
+    volumes = [{'type': 'bind', 'source': source.replace('$', '$$'), 'target': target}
+               for source, target in (('/other', '/app'), (folder, '/images'), ('/last', '/logs'))]
+    shown = json.dumps({'services': {'backend': {'volumes': volumes}}}, indent=2, ensure_ascii=False)
+    for char, code in ('&', '\\u0026'), ('<', '\\u003c'), ('>', '\\u003e'):  # As Go writes JSON
+        shown = shown.replace(char, code)
+    (tmp_path / 'shown').write_text(shown)
     (tmp_path / 'docker').write_text(f'#!/bin/sh\ncat {tmp_path}/shown\n')
     (tmp_path / 'docker').chmod(0o755)
     done = subprocess.run(['bash', 'image-folder.sh'], cwd=tmp_path, capture_output=True, text=True,
@@ -113,3 +119,11 @@ def test_autostart_works_from_a_folder_with_an_odd_name(tmp_path):
     service = tmp_path / 'config/systemd/user/agentic-logger.service'
     checked = subprocess.run(['systemd-analyze', 'verify', '--user', str(service)], capture_output=True, text=True)
     assert 'agentic-logger.service' not in checked.stderr
+
+
+def test_two_backups_to_one_name_do_not_mix(backup, tmp_path):
+    # The other one ends while this one packs its file
+    other = tmp_path / 'saved.tar.gz'
+    done = backup(f'$(echo other > {other}; echo 0)', 'saved.tar.gz')
+    assert done.returncode == 1 and 'Another backup' in done.stdout
+    assert other.read_text() == 'other\n' and not list(tmp_path.glob('*.part'))
