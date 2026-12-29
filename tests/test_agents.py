@@ -2077,6 +2077,7 @@ def test_a_shell_in_a_container_of_another_user_is_not_an_open_terminal(monkeypa
 
 @pytest.mark.parametrize('watch, platform', [
     ('echo; exec sleep 60', 'wl-clipboard'),  # KDE and sway
+    ('exec sleep 60', 'wl-clipboard'),  # The same with nothing copied yet, before wl-clipboard 2.2
     ('echo "Watch mode requires a compositor that supports ..." >&2; exit 1', 'xclip'),  # GNOME
 ])
 def test_wayland_copies_are_read_the_way_the_desktop_allows(monkeypatch, tmp_path, watch, platform):
@@ -2088,4 +2089,39 @@ def test_wayland_copies_are_read_the_way_the_desktop_allows(monkeypatch, tmp_pat
     monkeypatch.setenv('PATH', f'{tmp_path}:{os.environ["PATH"]}')
     monkeypatch.setenv('DISPLAY', ':0')
     monkeypatch.setenv('WAYLAND_DISPLAY', 'wayland-0')
-    assert ClipboardWatcher().platform == platform
+    watcher = ClipboardWatcher()
+    watcher.stop()
+    assert watcher.platform == platform
+
+
+def test_a_copy_that_stays_on_a_wayland_clipboard_is_read_once(monkeypatch, tmp_path):
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    (tmp_path / 'wl-paste').write_text(f"""#!/bin/sh
+case "$*" in
+--watch*) echo; while :; do if [ -e {tmp_path}/copied ]; then rm {tmp_path}/copied; echo; fi; sleep 0.02; done;;
+--list-types) echo image/png;;
+*) echo read >> {tmp_path}/reads; cat {tmp_path}/copy;;
+esac
+""")
+    (tmp_path / 'wl-paste').chmod(0o755)
+    (tmp_path / 'copy').write_text('first')
+    monkeypatch.setenv('PATH', f'{tmp_path}:{os.environ["PATH"]}')
+    monkeypatch.setenv('WAYLAND_DISPLAY', 'wayland-0')
+    seen = []
+    watcher = ClipboardWatcher(lambda copy: seen.append(copy['content']))
+    try:
+        for _ in range(3):
+            watcher._check_clipboard()
+        assert (seen, (tmp_path / 'reads').read_text()) == ([b'first'], 'read\n')
+        (tmp_path / 'copy').write_text('second')
+        (tmp_path / 'copied').touch()
+        assert wait_for(lambda: watcher._check_clipboard() or seen == [b'first', b'second'])
+        # Without the watch every check reads, so nothing is missed
+        assert watcher.wl_watch
+        watcher.wl_watch.kill()
+        watcher.wl_watch.wait()
+        (tmp_path / 'copy').write_text('third')
+        assert wait_for(lambda: watcher._check_clipboard() or seen[2:] == [b'third'])
+    finally:
+        watcher.stop()

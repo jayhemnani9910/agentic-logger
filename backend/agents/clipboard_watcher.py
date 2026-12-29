@@ -48,8 +48,11 @@ class ClipboardWatcher:
         self.last_hash = ""
         self.failed_hash = ""
         self.failures = 0
-        # When the picture handled last was copied, by the program that offers it
-        self.seen_picture = b''
+        # When the copy handled last was made, where the desktop tells
+        self.seen_stamp = b''
+        # wl-paste, printing a line for each new copy, and how much it printed
+        self.wl_watch: Optional[subprocess.Popen] = None
+        self.wl_changes = 0
         self.running = False
         self._stop_event = threading.Event()
         self.thread = None
@@ -57,15 +60,14 @@ class ClipboardWatcher:
         self.platform = self._detect_platform()
         self.previous_check = self.this_check = time.time()  # When the last two checks began
         self.fallback_polling = False
-        self.xclip_process = None
-        
+
         self.fallback_polling = self.platform == 'pyperclip' or self.platform == 'none'
     
     def _detect_platform(self) -> str:
         """Detect clipboard manager available on system"""
         wayland = os.environ.get('WAYLAND_DISPLAY')
         # KDE and sway show copies of Wayland programs to X programs like xclip only while an X window is active
-        if wayland and shutil.which('wl-paste') and self._wl_paste_needs_no_focus():
+        if wayland and shutil.which('wl-paste') and self._start_wl_watch():
             return 'wl-clipboard'
         if wayland and not shutil.which('wl-paste') and 'GNOME' not in os.environ.get('XDG_CURRENT_DESKTOP', ''):
             print("Warning: install wl-clipboard too, or most copies are missed on KDE, sway and other Wayland desktops.")
@@ -82,23 +84,21 @@ class ClipboardWatcher:
             except (subprocess.SubprocessError, OSError):
                 pass
 
-        if wayland and shutil.which('wl-paste'):
-            return 'wl-clipboard'
-
         if sys.platform != 'linux' and importlib.util.find_spec('pyperclip'):
             return 'pyperclip'
 
         return 'none'
 
-    @staticmethod
-    def _wl_paste_needs_no_focus() -> bool:
-        """False on GNOME, where wl-paste would take the focus for each check. Its watch mode ends there at once, and
-        elsewhere reports the current copy at once"""
-        with subprocess.Popen(['wl-paste', '--watch', 'echo'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as watch:
-            assert watch.stdout
-            answered = bool(select.select([watch.stdout], [], [], 5)[0]) and watch.stdout.read(1) != b''
-            watch.kill()
-        return answered
+    def _start_wl_watch(self) -> bool:
+        """False on GNOME, where wl-paste would take the focus for each check. Its watch mode ends there at once;
+        elsewhere it reports the current copy, or older versions wait for the first one"""
+        watch = subprocess.Popen(['wl-paste', '--watch', 'echo'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        assert watch.stdout
+        if select.select([watch.stdout], [], [], 5)[0] and not os.read(watch.stdout.fileno(), 1):
+            watch.communicate()
+            return False
+        self.wl_watch = watch
+        return True
 
     def _list_targets(self) -> Optional[list]:
         """Formats the current copy is offered in; empty where formats are not known, None when listing failed"""
@@ -126,8 +126,15 @@ class ClipboardWatcher:
         image = subprocess.run(read_image, capture_output=True, timeout=5)
         return image.stdout if image.returncode == 0 and image.stdout else None
 
-    def _picture_copied_at(self, targets: list) -> bytes:
-        """The clipboard's own time stamp of a picture, empty where there is none"""
+    def _copied_at(self, targets: list) -> bytes:
+        """What differs for each new copy: X11's own time stamp of a picture, a count on Wayland; empty if not known"""
+        if self.wl_watch and self.wl_watch.stdout:
+            while select.select([self.wl_watch.stdout], [], [], 0)[0]:
+                lines = os.read(self.wl_watch.stdout.fileno(), 4096)
+                if not lines:
+                    return b''  # It ended, as when the desktop was started anew
+                self.wl_changes += len(lines)
+            return b'%d' % self.wl_changes
         if self.platform != 'xclip' or 'TIMESTAMP' not in targets or 'image/png' not in targets \
                 or any(target in targets for target in TEXT_TARGETS):
             return b''
@@ -143,8 +150,8 @@ class ClipboardWatcher:
             if targets is None or PASSWORD_HINT in targets:
                 return None
             # The program that offers a picture may have to pack it anew each time it is read
-            copied_at = self._picture_copied_at(targets)
-            if copied_at and copied_at == self.seen_picture:
+            copied_at = self._copied_at(targets)
+            if copied_at and copied_at == self.seen_stamp:
                 return None
             content = self._read_clipboard(targets)
             # Something else was copied in between, maybe a password. The next check gets it
@@ -205,7 +212,7 @@ class ClipboardWatcher:
         current = self._get_clipboard_content()
         if current and current['content']:
             self.last_hash = self._hash(current['content'])
-            self.seen_picture = current.get('stamp', b'')
+            self.seen_stamp = current.get('stamp', b'')
 
     def _check_clipboard(self):
         """Check if clipboard content changed"""
@@ -233,7 +240,7 @@ class ClipboardWatcher:
                     print(f"Giving up on a copy after {MAX_SAVE_TRIES} failed saves")
             # Only after the callback succeeded, so a failed save is retried on the next check
             self.last_hash = content_hash
-        self.seen_picture = content_data.get('stamp', b'')
+        self.seen_stamp = content_data.get('stamp', b'')
     
     def _watch_loop(self):
         """Main watch loop"""
@@ -252,7 +259,8 @@ class ClipboardWatcher:
             return
         
         if self.platform == 'none':
-            print("Warning: No clipboard manager detected. Clipboard watching disabled.")
+            print("Warning: No clipboard manager detected. Clipboard watching disabled. Install xclip (X11, GNOME) "
+                  "or wl-clipboard (other Wayland desktops).")
             return
         
         self._skip_current_copy()
@@ -268,9 +276,10 @@ class ClipboardWatcher:
         self._stop_event.set()
         if self.thread:
             self.thread.join(timeout=5)
-        if self.xclip_process:
-            self.xclip_process.terminate()
-            self.xclip_process = None
+        if self.wl_watch:
+            self.wl_watch.kill()
+            self.wl_watch.communicate()
+            self.wl_watch = None
         print("Clipboard watcher stopped")
     
     def get_current(self) -> Optional[Dict[str, Any]]:
