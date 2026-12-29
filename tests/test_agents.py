@@ -258,7 +258,7 @@ def test_credentials_in_window_titles_and_urls_are_filtered(app, orchestrator, m
     monkeypatch.setattr(orchestrator.activity_watcher, 'get_current', lambda: window)
 
     orchestrator._on_activity_event(window)
-    orchestrator._process_text_event('hello')
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'hello'})
 
     with app.app_context():
         activity = ActivityEvent.query.order_by(ActivityEvent.id.desc()).first()
@@ -277,7 +277,7 @@ def test_stored_images_are_private(tmp_path, monkeypatch):
     source = tmp_path / 'copy.png'
     source.write_bytes(b'png')
 
-    path = ocr_agent.OCRAgent._store_image(str(source), b'png')
+    path = ocr_agent.OCRAgent._store_image(b'png')
 
     assert os.stat(path).st_mode & 0o777 == 0o600
 
@@ -559,7 +559,7 @@ def test_existing_image_folder_and_files_are_made_private(tmp_path, monkeypatch)
     old.write_bytes(b'png')
     old.chmod(0o644)
 
-    path = ocr_agent.OCRAgent._store_image(str(source), b'png')
+    path = ocr_agent.OCRAgent._store_image(b'png')
 
     assert os.stat(folder).st_mode & 0o777 == 0o700
     assert os.stat(path).st_mode & 0o777 == 0o600
@@ -1234,6 +1234,7 @@ def test_a_copy_has_the_time_it_was_made_not_when_it_was_read(app, orchestrator,
                         lambda image: {'success': True, 'extracted_text': 'timetest image', 'image_path': None})
     copied_at = datetime(2026, 5, 4, 3, 2, 1)
     orchestrator._on_clipboard_event({'type': 'image', 'content': b'png', 'timestamp': copied_at})
+    orchestrator._process_image_event(*orchestrator.image_queue.get_nowait())
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'timetest text', 'timestamp': copied_at})
     with app.app_context():
         saved = ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('timetest%')).all()
@@ -1456,6 +1457,7 @@ def test_what_happens_while_the_database_is_away_is_saved_later(app, orchestrato
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'awayword one', 'timestamp': at})
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'awayword two', 'timestamp': at})
     orchestrator._on_clipboard_event({'type': 'image', 'content': b'awayimage', 'timestamp': at})
+    orchestrator._process_image_event(*orchestrator.image_queue.get_nowait())
     orchestrator._on_activity_event({'window_title': 'awayword', 'application': 'app', 'timestamp': at})
     orchestrator._on_command_event({'command': 'echo awayword', 'timestamp': at})
     orchestrator.save_waiting()
@@ -1497,7 +1499,7 @@ def test_an_image_left_by_a_capture_that_stopped_before_saving_is_removed(app, o
     monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
     source = tmp_path / 'source'
     source.write_bytes(b'left')
-    ocr_agent.OCRAgent._store_image(str(source), b'left')
+    ocr_agent.OCRAgent._store_image(b'left')
     (tmp_path / 'other.png').touch()  # Not known to this database, so not ours to judge
 
     orchestrator.unsaved_images |= images.left_unsaved()
@@ -1569,6 +1571,8 @@ def test_a_connection_lost_right_after_a_save_does_not_make_it_wait(app, orchest
 
     monkeypatch.setattr(db.session, 'commit', commit_then_lose_the_connection)
     orchestrator._on_clipboard_event({'type': kind, 'content': content})
+    if kind == 'image':
+        orchestrator._process_image_event(*orchestrator.image_queue.get_nowait())
     monkeypatch.setattr(db.session, 'commit', commit)
 
     assert not orchestrator.waiting and orchestrator.analysis_queue.qsize() == 1
@@ -1605,3 +1609,145 @@ def test_a_working_model_for_commands_brings_back_embeddings_for_copies(app, orc
         CommandEvent.query.filter_by(command='echo modelback').delete()
         ActivityEvent.query.filter_by(window_title='modelback').delete()
         db.session.commit()
+
+
+def test_copies_go_on_while_a_picture_is_read(app, orchestrator, monkeypatch):
+    import threading
+    from datetime import datetime
+
+    window = {'window_title': 'first', 'application': 'viewer', 'url': None}
+    monkeypatch.setattr(orchestrator.activity_watcher, 'get_current', lambda: dict(window))
+    reading, go_on = threading.Event(), threading.Event()
+    saved = []
+
+    def read(image):
+        reading.set()
+        assert go_on.wait(10)
+        return {'success': False, 'error': 'made up'}
+
+    monkeypatch.setattr(orchestrator.ocr_agent, 'process_clipboard_image', read)
+    monkeypatch.setattr(orchestrator, '_process_text_event', lambda content, at, window: saved.append(content))
+    real = orchestrator._process_image_event
+    monkeypatch.setattr(orchestrator, '_process_image_event', lambda *image: (saved.append(image), real(*image)))
+    at = datetime(2026, 1, 2)
+    worker = threading.Thread(target=orchestrator._image_loop)
+    worker.start()
+    try:
+        orchestrator._on_clipboard_event({'type': 'image', 'content': b'big', 'timestamp': at})
+        assert reading.wait(5)
+        window['window_title'] = 'second'
+        orchestrator._on_clipboard_event({'type': 'text', 'content': 'meanwhile'})
+        assert saved == [(b'big', at, {'window_title': 'first', 'application': 'viewer', 'url': None}), 'meanwhile']
+    finally:
+        orchestrator._stop_event.set()
+        go_on.set()
+        worker.join(10)
+
+
+def test_a_picture_is_read_without_leaving_a_file(monkeypatch, tmp_path):
+    import subprocess
+    from agents.ocr_agent import OCRAgent
+
+    monkeypatch.setenv('TMPDIR', str(tmp_path))
+    agent = OCRAgent()
+    agent.tesseract_available = True
+
+    def run(command, input, **kwargs):
+        assert input == b'png' and not os.listdir(tmp_path)
+        return subprocess.CompletedProcess(command, 0, 'password: caf\u00e9'.encode(), b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    result = agent.process_clipboard_image(b'png')
+    assert result['extracted_text'] == SENSITIVE_PLACEHOLDER and result['image_path'] is None
+
+
+@pytest.mark.parametrize('stamp, reads', [(b'1234\n', 1), (b'0\n', 3), (None, 3)])
+def test_a_picture_is_fetched_once_for_each_copy(monkeypatch, stamp, reads):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    fetched = []
+
+    def run(command, **kwargs):
+        target = command[command.index('-t') + 1]
+        if target == 'image/png':
+            fetched.append(target)
+        out = {'TARGETS': 'TIMESTAMP\nimage/png\n' if stamp else 'image/png\n', 'TIMESTAMP': stamp, 'image/png': b'png'}[target]
+        return subprocess.CompletedProcess(command, 0, out, b'')
+
+    saved = []
+    watcher = ClipboardWatcher(on_change_callback=saved.append)
+    watcher.platform = 'xclip'
+    monkeypatch.setattr(subprocess, 'run', run)
+    for _ in range(3):
+        watcher._check_clipboard()
+    assert len(fetched) == reads and len(saved) == 1
+
+
+@pytest.mark.parametrize('text, card', [
+    ('4111 1111 1111 1111', True), ('4111 111111111111', True), ('411111111111 1111', True), ('4111-1111-1111-1111', True),
+    ('3782822463 10005', True), ('3782 822463 10005', True), ('4111 1111 1111 1112', False), ('4111-1111 1111-1111', False)])
+def test_card_numbers_with_spaces_lost_in_a_picture(text, card):
+    from agents.ocr_agent import filter_sensitive_content
+    assert (filter_sensitive_content(f'Card {text} valid') == SENSITIVE_PLACEHOLDER) == card
+
+
+def test_an_event_saved_as_the_connection_broke_is_not_saved_twice(app, orchestrator, monkeypatch):
+    from datetime import datetime
+    from sqlalchemy.exc import OperationalError
+    from extensions import db
+    from models_extended import ClipboardEvent, CommandEvent
+
+    commit = db.session.commit
+
+    def commit_without_an_answer():
+        commit()
+        raise OperationalError('', {}, Exception('server closed the connection'))
+
+    monkeypatch.setattr(db.session, 'commit', commit_without_an_answer)
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'onceword', 'timestamp': datetime(2026, 1, 2)})
+    orchestrator._on_command_event({'command': 'echo onceword', 'timestamp': datetime(2026, 1, 2)})
+    assert len(orchestrator.waiting) == 2
+    monkeypatch.setattr(db.session, 'commit', commit)
+    orchestrator.save_waiting()
+
+    assert not orchestrator.waiting and orchestrator.analysis_queue.qsize() == 1
+    with app.app_context():
+        db.session.delete(ClipboardEvent.query.filter_by(raw_content='onceword').one())
+        db.session.delete(CommandEvent.query.filter_by(command='echo onceword').one())
+        db.session.commit()
+
+
+def test_only_markers_from_capture_count_as_unsaved_images(monkeypatch, tmp_path):
+    import images
+    from agents import ocr_agent
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    mine = tmp_path / ('a1' * 32 + '.png')
+    for name in (mine.name, 'draft.png'):
+        (tmp_path / f'{name}.unsaved').touch()
+    assert images.left_unsaved() == {str(mine)}
+
+
+def test_a_long_title_is_checked_whole_and_saved_short(orchestrator, monkeypatch):
+    from agents.orchestrator import filter_window, is_excluded
+
+    title = 'a long page ' * 60 + '- Private Browsing'
+    monkeypatch.setattr(orchestrator.activity_watcher, '_is_gnome_wayland', lambda: False)
+    monkeypatch.setattr(orchestrator.activity_watcher, '_read_x11_window', lambda: (title, 'Firefox'))
+    window = orchestrator.activity_watcher._get_active_window()
+    assert is_excluded(window) and len(filter_window(window)['window_title']) == 500
+
+
+def test_copying_an_image_again_does_not_write_its_file_again(monkeypatch, tmp_path):
+    from agents import ocr_agent
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    path = ocr_agent.OCRAgent._store_image(b'png')
+    os.utime(path, (1, 1))
+    assert ocr_agent.OCRAgent._store_image(b'png') == path and os.path.getmtime(path) == 1
+    with open(path, 'wb') as broken:
+        broken.write(b'pn, cut off')
+    ocr_agent.OCRAgent._store_image(b'png')
+    with open(path, 'rb') as image:
+        assert image.read() == b'png'

@@ -18,6 +18,7 @@ captured() { find -H "$1" -maxdepth 1 -type f -regextype posix-extended -regex '
 
 # Capture can be told to use another database, which this script would silently miss
 URL=${POSTGRES_URL-$(sed -nE 's/^ *(export +)?POSTGRES_URL *= *//p' .env 2>/dev/null | tail -1 | sed 's/ #.*//' | tr -d "\"' \r" || true)}
+case "$URL" in *[?\&]host=* | *[?\&]hostaddr=* | *[?\&]port=* | *[?\&]dbname=*) URL=another ;; esac
 URL=${URL%%\?*}  # Without options such as ?sslmode=disable
 case "${URL/:5432\//\/}" in
     "" | *@localhost/agentic_logger | *@127.0.0.1/agentic_logger | *@postgres/agentic_logger) ;;
@@ -58,6 +59,8 @@ trap 'rm -rf "$WORK" "$PART"' EXIT
 docker compose exec -T postgres pg_dump -U postgres -Fc agentic_logger > "$WORK/history.dump"
 if [ -d "$IMAGES" ]; then
     captured "$IMAGES" -printf '%f\0' > "$WORK/names"
+    # tar would leave these out and go on
+    [ -z "$(captured "$IMAGES" ! -readable)" ] || { echo "❌ Some images in $IMAGES cannot be read by $(id -un)"; exit 1; }
     # An image may be deleted meanwhile, which is fine; an error here is a real failure
     tar czf "$PART" --ignore-failed-read --transform 's,^\([0-9a-f]*\.png\)$,images/\1,' \
         -C "$WORK" history.dump -C "$IMAGES" --null --files-from="$WORK/names" || [ $? = 1 ]

@@ -109,9 +109,9 @@ class ActivityWatcher:
             url = self._extract_browser_url(window_title)
 
         return {
-            'window_title': window_title[:500],
-            'application': app_name[:255],
-            'url': url[:500] if url else None,
+            'window_title': window_title,
+            'application': app_name,
+            'url': url,
             'timestamp': datetime.utcnow()
         }
 

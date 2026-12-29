@@ -4,9 +4,7 @@ OCR Agent - Extract text from images
 import hashlib
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 from datetime import datetime
 from typing import Optional, Dict, Any
 
@@ -82,8 +80,10 @@ SENSITIVE_PATTERNS = [
     )
 ]
 
-# 15 or 16 digits starting like a payment card, in one run or in the groups printed on it
-CARD_NUMBER = re.compile(r'(?<![\w.-])(?:[2-6]\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|3[47]\d{2}([ -]?)\d{6}\2\d{5})(?![\w-]|\.\d)')
+# 15 or 16 digits starting like a payment card, in one run or in the groups printed on it. Any of the spaces may be
+# missing, as in text read from a picture
+CARD_NUMBER = re.compile(r'(?<![\w.-])(?:[2-6]\d{3}(?:(?: ?\d{4}){3}|(?:-\d{4}){3})'
+                         r'|3[47]\d{2}(?: ?\d{6} ?|-\d{6}-)\d{5})(?![\w-]|\.\d)')
 
 
 def _has_card_number(text: str) -> bool:
@@ -125,21 +125,14 @@ class OCRAgent:
         except (FileNotFoundError, subprocess.SubprocessError, OSError):
             return False
 
-    def process_image(self, image_path: str) -> Optional[Dict[str, Any]]:
+    def process_image(self, image_data: bytes) -> Optional[Dict[str, Any]]:
         """
         Extract text from image using OCR
         Args:
-            image_path: Path to image file
+            image_data: The image file's content
         Returns:
             Dict with extracted text and metadata
         """
-        if not os.path.exists(image_path):
-            return {
-                'success': False,
-                'error': 'Image file not found',
-                'timestamp': datetime.utcnow()
-            }
-        
         if not self.tesseract_available:
             return {
                 'success': False,
@@ -148,27 +141,26 @@ class OCRAgent:
             }
         
         try:
-            # Run tesseract
+            # Not through a file: a capture stopped meanwhile would leave the picture there, passwords and all
             result = subprocess.run(
-                ['tesseract', image_path, 'stdout', '-l', 'eng'],
+                ['tesseract', 'stdin', 'stdout', '-l', 'eng'],
+                input=image_data,
                 capture_output=True,
-                timeout=30,
-                text=True
+                timeout=120
             )
             
             if result.returncode == 0:
-                extracted_text = result.stdout.strip()
+                extracted_text = result.stdout.decode('utf-8', errors='replace').strip()
                 return {
                     'success': True,
                     'extracted_text': extracted_text,
                     'confidence': 0.85,  # Default confidence (tesseract doesn't provide this easily)
-                    'image_path': image_path,
                     'timestamp': datetime.utcnow()
                 }
             else:
                 return {
                     'success': False,
-                    'error': result.stderr,
+                    'error': result.stderr.decode('utf-8', errors='replace'),
                     'timestamp': datetime.utcnow()
                 }
         
@@ -204,39 +196,33 @@ class OCRAgent:
                 'timestamp': datetime.utcnow()
             }
         
-        # Save to temp file
-        with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp:
-            tmp.write(image_data)
-            tmp_path = tmp.name
-        
-        try:
-            result = self.process_image(tmp_path)
-            if result and result.get('success'):
-                filtered_text = filter_sensitive_content(result['extracted_text'])
-                if filtered_text == result['extracted_text']:
-                    result['image_path'] = self._store_image(tmp_path, image_data)
-                else:
-                    result['extracted_text'] = filtered_text
-                    result['image_path'] = None
-            return result
-        finally:
-            # Cleanup temp file after processing
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+        result = self.process_image(image_data)
+        if result and result.get('success'):
+            filtered_text = filter_sensitive_content(result['extracted_text'])
+            if filtered_text == result['extracted_text']:
+                result['image_path'] = self._store_image(image_data)
+            else:
+                result['extracted_text'] = filtered_text
+                result['image_path'] = None
+        return result
     
     @staticmethod
-    def _store_image(source_path: str, image_data: bytes) -> str:
-        """Copy an image to permanent storage and return its path"""
+    def _store_image(image_data: bytes) -> str:
+        """Save an image to permanent storage and return its path"""
         # Copied screenshots can hold anything: folder and files for this user only, from the first byte
         os.makedirs(IMAGE_DIR, mode=0o700, exist_ok=True)
         os.chmod(IMAGE_DIR, 0o700)
         image_path = os.path.join(IMAGE_DIR, f"{hashlib.sha256(image_data).hexdigest()}.png")
         # Until its event is saved, so a capture that stops before that leaves no image nobody can find
         open(image_path + UNSAVED, 'w').close()
-        fd = os.open(image_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, 'wb') as image, open(source_path, 'rb') as source:
+        fd = os.open(image_path, os.O_RDWR | os.O_CREAT, 0o600)
+        with os.fdopen(fd, 'r+b') as image:
             os.fchmod(image.fileno(), 0o600)
-            shutil.copyfileobj(source, image)
+            # Copied before: writing it again could break the picture of the earlier event
+            if image.read() != image_data:
+                image.seek(0)
+                image.truncate()
+                image.write(image_data)
         return image_path
 
     def _get_clipboard_image(self) -> Optional[bytes]:
@@ -278,7 +264,8 @@ if __name__ == '__main__':
         # Try to process an image if one is provided
         import sys
         if len(sys.argv) > 1:
-            result = ocr.process_image(sys.argv[1]) or {}
+            with open(sys.argv[1], 'rb') as image:
+                result = ocr.process_image(image.read()) or {}
             print("\nOCR Result:")
             print(f"  Success: {result.get('success')}")
             print(f"  Text: {result.get('extracted_text', '')[:200]}")

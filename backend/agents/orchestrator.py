@@ -25,11 +25,15 @@ from extensions import utc_iso
 from models_extended import ActivityEvent, CaptureStatus, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
 
 
+# As in the database. Cut only when saving, as the words that exclude a window often come last in its title
+MAX_WINDOW_FIELD = {'window_title': 500, 'application': 255, 'url': 500}
+
+
 def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Copy of window info with credentials in its title, app name or URL replaced"""
+    """Copy of window info as it is saved: credentials in its title, app name or URL replaced, and not too long"""
     if not window:
         return window
-    return {**window, **{field: filter_sensitive_content(window[field])
+    return {**window, **{field: filter_sensitive_content(window[field])[:MAX_WINDOW_FIELD[field]]
                          for field in WINDOW_FIELDS if window.get(field)}}
 
 
@@ -94,6 +98,9 @@ class EventOrchestrator:
         # Ollama can take seconds per copy, so copies are saved first and analysed here
         self.analysis_queue: queue.Queue[Optional[int]] = queue.Queue()
         self.analysis_thread: Optional[threading.Thread] = None
+        # Reading a big picture takes many seconds, in which others may be copied: with its time and window at the copy
+        self.image_queue: queue.Queue[Tuple[bytes, Optional[datetime], Optional[Dict[str, Any]]]] = queue.Queue(maxsize=20)
+        self.image_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         # Copies whose summary was tried again in this run, so one that always fails is not retried forever
         self.summaries_failed: Dict[int, int] = {}  # Event id -> how often
@@ -124,11 +131,26 @@ class EventOrchestrator:
             except Exception:
                 self.db.session.rollback()  # Makes the event new again, so it can be saved later
                 raise
-            if isinstance(event, ClipboardEvent):
-                if event.image_path:
-                    images.mark_saved(event.image_path)
-                self.analysis_queue.put(event.id)
-            self._emit(event_type, event)
+            self._saved(event_type, event)
+
+    def _saved(self, event_type: str, event):
+        if isinstance(event, ClipboardEvent):
+            if event.image_path:
+                images.mark_saved(event.image_path)
+            self.analysis_queue.put(event.id)
+        self._emit(event_type, event)
+
+    def _saved_after_all(self, event_type: str, event) -> bool:
+        """Whether the database had saved an event when the connection was lost, before it could say so"""
+        if event.id is None:
+            return False
+        with self.app.app_context():
+            row = self.db.session.get(type(event), event.id)
+            fields = ('timestamp', 'raw_content', 'window_title', 'command')
+            if row is None or any(getattr(row, field, None) != getattr(event, field, None) for field in fields):
+                return False
+            self._saved(event_type, row)
+            return True
 
     def _save(self, event_type: str, event):
         """Save an event, or keep it until the database is back"""
@@ -147,9 +169,10 @@ class EventOrchestrator:
             while self.waiting:
                 event_type, event = self.waiting[0]
                 try:
-                    for row in [event, *getattr(event, 'ocr_results', [])]:
-                        row.id = None  # From the failed save
-                    self._write(event_type, event)
+                    if not self._saved_after_all(event_type, event):
+                        for row in [event, *getattr(event, 'ocr_results', [])]:
+                            row.id = None  # From the failed save
+                        self._write(event_type, event)
                 except Exception as e:
                     if database_away(e):
                         return
@@ -231,24 +254,27 @@ class EventOrchestrator:
 
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
-        # Reading a big image can take longer than resume waits. When there was no check in that whole wait, the copy
-        # seen now may be from the pause
+        # A busy machine can take longer for a check than resume waits. When there was none in that whole wait, the
+        # copy seen now may be from the pause
         resumed = max((ended for _, ended in self.past_pauses()), default=0) - RESUME_WAIT_SECONDS
         if self.paused() or self.clipboard_watcher.previous_check < resumed:
             return
-        print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
-
-        if clipboard_data['type'] == 'text':
-            self._process_text_event(clipboard_data['content'], clipboard_data.get('timestamp'))
-        elif clipboard_data['type'] == 'image':
-            self._process_image_event(clipboard_data['content'], clipboard_data.get('timestamp'))
-
-    def _process_text_event(self, content: str, copied_at: Optional[datetime] = None):
-        """Process text clipboard event"""
         window = self.activity_watcher.get_current()
         # Many people copy and switch away before the clipboard is checked
         if any(map(is_excluded, [window, *self.activity_watcher.recently_seen()])):
             return
+        print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
+
+        copied_at = clipboard_data.get('timestamp') or datetime.utcnow()
+        if clipboard_data['type'] == 'text':
+            self._process_text_event(clipboard_data['content'], copied_at, window)
+        elif clipboard_data['type'] == 'image':
+            # When it is full this fails, and the clipboard watcher tries again
+            self.image_queue.put_nowait((clipboard_data['content'], copied_at, window))
+
+    def _process_text_event(self, content: str, copied_at: Optional[datetime] = None,
+                            window: Optional[Dict[str, Any]] = None):
+        """Process text clipboard event"""
         content = filter_sensitive_content(content)
         activity = filter_window(window)
         # The placeholder starts with '[', which would read as JSON
@@ -259,12 +285,24 @@ class EventOrchestrator:
         self._save('clipboard_text', event)
         print(f"   {content_type}, {len(content)} chars")
 
-    def _process_image_event(self, image_data: bytes, copied_at: Optional[datetime] = None):
+    def _image_loop(self):
+        while not self._stop_event.is_set():
+            try:
+                image = self.image_queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            for tries_left in reversed(range(6)):
+                try:
+                    self._process_image_event(*image)
+                    break
+                except Exception as e:
+                    print(f"   Saving a picture failed, {'will retry' if tries_left else 'giving up'}: {e}")
+                    if not tries_left or self._stop_event.wait(10):
+                        break
+
+    def _process_image_event(self, image_data: bytes, copied_at: Optional[datetime] = None,
+                             window: Optional[Dict[str, Any]] = None):
         """Process image clipboard event"""
-        window = self.activity_watcher.get_current()
-        # Many people copy and switch away before the clipboard is checked
-        if any(map(is_excluded, [window, *self.activity_watcher.recently_seen()])):
-            return
         activity = filter_window(window)
         # The file is stored before its event is saved; a cleanup in between would take it for unused
         with self._image_lock:
@@ -524,6 +562,8 @@ class EventOrchestrator:
         self.analysis_thread.start()
         self._stop_event.clear()
         self.report_status('paused' if self.paused() else 'running')
+        self.image_thread = threading.Thread(target=self._image_loop, daemon=True)
+        self.image_thread.start()
         for loop in (self._status_loop, self._cleanup_loop):
             threading.Thread(target=loop, daemon=True).start()
         self.clipboard_watcher.start()
@@ -539,11 +579,13 @@ class EventOrchestrator:
         self.clipboard_watcher.stop()
         self.activity_watcher.stop()
         self.command_logger.stop()
+        self._stop_event.set()
+        if self.image_thread:
+            self.image_thread.join(timeout=5)
         self.save_waiting()
         if self.waiting:
             print(f"   {len(self.waiting)} events are lost: the database is still away")
         self.analysis_queue.put(None)
-        self._stop_event.set()
         self.report_status('stopped')
         print("🛑 Event Orchestrator stopped")
 

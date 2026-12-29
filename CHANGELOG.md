@@ -48,6 +48,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - The API answered to any Host name, so a web page could read it through DNS rebinding.
 - Copied images were readable by other users.
 - A failed save lost the copy.
+- What was copied while a big picture was read was lost, and a picture was fetched again every second.
 - Filtered credentials were labelled as JSON.
 - Times were sent without a time zone.
 - Shell history: bash and zsh side by side, multi-line zsh commands, and history files that shrink.

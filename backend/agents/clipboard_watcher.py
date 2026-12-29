@@ -46,6 +46,8 @@ class ClipboardWatcher:
         self.last_hash = ""
         self.failed_hash = ""
         self.failures = 0
+        # When the picture handled last was copied, by the program that offers it
+        self.seen_picture = b''
         self.running = False
         self._stop_event = threading.Event()
         self.thread = None
@@ -103,6 +105,15 @@ class ClipboardWatcher:
         image = subprocess.run(read_image, capture_output=True, timeout=5)
         return image.stdout if image.returncode == 0 and image.stdout else None
 
+    def _picture_copied_at(self, targets: list) -> bytes:
+        """The clipboard's own time stamp of a picture, empty where there is none"""
+        if self.platform != 'xclip' or 'TIMESTAMP' not in targets or 'image/png' not in targets \
+                or any(target in targets for target in TEXT_TARGETS):
+            return b''
+        stamp = subprocess.run(['xclip', '-selection', 'clipboard', '-t', 'TIMESTAMP', '-o'], capture_output=True, timeout=2)
+        # Some give 0 for all
+        return stamp.stdout if stamp.returncode == 0 and stamp.stdout.strip(b'\0\n 0') else b''
+
     def _get_clipboard_content(self) -> Optional[Dict[str, Any]]:
         """Get current clipboard content"""
         try:
@@ -110,11 +121,15 @@ class ClipboardWatcher:
             # Without the formats the password hint cannot be checked, so skip this check
             if targets is None or PASSWORD_HINT in targets:
                 return None
+            # The program that offers a picture may have to pack it anew each time it is read
+            copied_at = self._picture_copied_at(targets)
+            if copied_at and copied_at == self.seen_picture:
+                return None
             content = self._read_clipboard(targets)
             # Something else was copied in between, maybe a password. The next check gets it
             if content and self._list_targets() != targets:
                 return None
-            return content
+            return {**content, 'stamp': copied_at} if content else None
         except Exception as e:
             print(f"Error reading clipboard: {e}")
             return None
@@ -169,6 +184,7 @@ class ClipboardWatcher:
         current = self._get_clipboard_content()
         if current and current['content']:
             self.last_hash = self._hash(current['content'])
+            self.seen_picture = current.get('stamp', b'')
 
     def _check_clipboard(self):
         """Check if clipboard content changed"""
@@ -196,6 +212,7 @@ class ClipboardWatcher:
                     print(f"Giving up on a copy after {MAX_SAVE_TRIES} failed saves")
             # Only after the callback succeeded, so a failed save is retried on the next check
             self.last_hash = content_hash
+        self.seen_picture = content_data.get('stamp', b'')
     
     def _watch_loop(self):
         """Main watch loop"""

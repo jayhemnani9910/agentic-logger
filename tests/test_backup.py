@@ -64,6 +64,8 @@ def test_restore_leaves_other_pictures_alone(backup, tmp_path):
     ('postgresql://postgres:postgres@127.0.0.1/agentic_logger', True),
     ('postgresql://postgres:postgres@localhost:5433/agentic_logger', False),
     ('postgresql://postgres:postgres@localhost:5432/agentic_logger?sslmode=disable', True),
+    ('postgresql://postgres@localhost:5432/agentic_logger?host=archive-db', False),
+    ('postgresql://postgres@localhost/agentic_logger?sslmode=disable&port=5433', False),
     ('', True),
 ])
 def test_backup_refuses_when_capture_writes_elsewhere(backup, tmp_path, url, saved):
@@ -127,3 +129,10 @@ def test_two_backups_to_one_name_do_not_mix(backup, tmp_path):
     done = backup(f'$(echo other > {other}; echo 0)', 'saved.tar.gz')
     assert done.returncode == 1 and 'Another backup' in done.stdout
     assert other.read_text() == 'other\n' and not list(tmp_path.glob('*.part'))
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root can read everything')
+def test_backup_fails_when_an_image_cannot_be_read(backup, tmp_path):
+    (tmp_path / 'pics' / IMAGE).chmod(0)
+    done = backup(0)
+    assert done.returncode == 1 and 'cannot be read' in done.stdout and not list(tmp_path.glob('saved*'))

@@ -12,7 +12,8 @@ from models_extended import ClipboardEvent, DeletedImage
 
 def left_unsaved() -> set:
     """Images an earlier capture stored without saving their event"""
-    markers = glob.glob(os.path.join(glob.escape(ocr_agent.IMAGE_DIR), f'*{ocr_agent.UNSAVED}'))
+    # Only names capture gives, as the user may keep other files there
+    markers = glob.glob(os.path.join(glob.escape(ocr_agent.IMAGE_DIR), '[0-9a-f]' * 64 + '.png' + ocr_agent.UNSAVED))
     return {marker.removesuffix(ocr_agent.UNSAVED) for marker in markers}
 
 
