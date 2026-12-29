@@ -100,3 +100,4 @@ CREATE INDEX IF NOT EXISTS idx_activity_timestamp ON activity_events(timestamp D
 CREATE INDEX IF NOT EXISTS idx_activity_app ON activity_events(application);
 CREATE INDEX IF NOT EXISTS idx_command_timestamp ON command_events(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_command_user ON command_events(user_name);
+CREATE INDEX IF NOT EXISTS idx_ocr_clipboard_event ON ocr_results(clipboard_event_id);

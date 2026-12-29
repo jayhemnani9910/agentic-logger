@@ -25,6 +25,7 @@ SCHEMA_UPGRADES = [
     "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
     "ALTER TABLE activity_events ADD COLUMN IF NOT EXISTS embedding JSON",
     "ALTER TABLE command_events ADD COLUMN IF NOT EXISTS embedding JSON",
+    "CREATE INDEX IF NOT EXISTS idx_ocr_clipboard_event ON ocr_results(clipboard_event_id)",
     "UPDATE clipboard_events SET event_metadata = (event_metadata #>> '{}')::json "
     "WHERE json_typeof(event_metadata) = 'string'",
 ]
@@ -149,7 +150,7 @@ class OCRResult(db.Model):
     __tablename__ = 'ocr_results'
     
     id = db.Column(Integer, primary_key=True)
-    clipboard_event_id = db.Column(Integer, ForeignKey('clipboard_events.id', ondelete='CASCADE'))
+    clipboard_event_id = db.Column(Integer, ForeignKey('clipboard_events.id', ondelete='CASCADE'), index=True)
     extracted_text = db.Column(Text)
     confidence = db.Column(Float)
     timestamp = db.Column(DateTime, default=datetime.utcnow, index=True)

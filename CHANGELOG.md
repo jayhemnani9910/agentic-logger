@@ -29,6 +29,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 
 - Copies are saved at once and summarised in the background.
 - Keyword search covers windows and commands, over all time.
+- A search with many matches says that it shows only the newest.
 - Semantic search scores every copy and hides weak matches in the dashboard.
 - Commands are saved with the time they ran.
 - `capture.sh` reads `.env`. `setup.sh` copies `.env.example`.
@@ -65,6 +66,11 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Commands of a zsh set up by its own first-run questions (`~/.histfile`) were not saved.
 - The install failed on Fedora (SELinux, uv without downloads) and on Arch without buildx.
 - Capture says at the start when images cannot be read, and so are not saved.
+- A long document pasted into the search kept the database busy for minutes; 100 words is the most now.
+- The detail window closed when a text selection ended outside it.
+- Text with thousands of nested brackets was not saved.
+- Copies and windows were lost while the database was away; capture keeps them now and saves them when it is back.
+- Copies made while the embedding model was missing stayed out of semantic search until capture started again.
 
 ## [0.1.0] - 2026-11-09
 

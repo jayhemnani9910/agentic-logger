@@ -1392,9 +1392,11 @@ def test_shell_hook_survives_loading_the_settings_again(hooked, tmp_path, shell)
 
 
 @pytest.mark.parametrize('share', ['history -a; history -n', 'history -a; history -c; history -r'])
-def test_bash_hook_leaves_commands_of_other_terminals_to_them(hooked, tmp_path, share):
+@pytest.mark.parametrize('control', ['ignoreboth', 'ignoreboth:erasedups'])
+@pytest.mark.parametrize('setting', ["PROMPT_COMMAND='{}'", "PROMPT_COMMAND=(: '{}')"])
+def test_bash_hook_leaves_commands_of_other_terminals_to_them(hooked, tmp_path, share, control, setting):
     typed = 'echo mine\necho other >> ~/.bash_history\n echo secret\necho "last"\nexit\n'
-    run_shell(tmp_path, 'bash', typed, before=f"HISTCONTROL=ignoreboth; PROMPT_COMMAND='{share}'")
+    run_shell(tmp_path, 'bash', typed, before=f'HISTCONTROL={control}; {setting.format(share)}')
     assert [c['command'] for c in hooked.read_new_commands()] == [
         'echo mine', 'echo other >> ~/.bash_history', 'echo "last"']
 
@@ -1431,3 +1433,116 @@ def test_bash_hook_leaves_the_last_match_and_child_shells_alone(hooked, tmp_path
                       before="export PS0= PROMPT_COMMAND=:")
     assert '<123>' in shown
     assert 'not found' not in shown
+
+
+def test_what_happens_while_the_database_is_away_is_saved_later(app, orchestrator, tmp_path, monkeypatch):
+    from datetime import datetime
+    from sqlalchemy.exc import OperationalError
+    from agents import ocr_agent
+    from extensions import db
+    from models_extended import ActivityEvent, ClipboardEvent, CommandEvent, OCRResult
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    monkeypatch.setattr(orchestrator.ocr_agent, 'process_image',
+                        lambda path: {'success': True, 'extracted_text': 'awayword image', 'confidence': 0.9})
+    at = datetime(2026, 1, 2, 3, 4, 5)
+    commit = db.session.commit
+
+    def refuse():
+        db.session.flush()  # The connection may break this late
+        raise OperationalError('', {}, Exception('connection refused'))
+
+    monkeypatch.setattr(db.session, 'commit', refuse)
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'awayword one', 'timestamp': at})
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'awayword two', 'timestamp': at})
+    orchestrator._on_clipboard_event({'type': 'image', 'content': b'awayimage', 'timestamp': at})
+    orchestrator._on_activity_event({'window_title': 'awayword', 'application': 'app', 'timestamp': at})
+    orchestrator._on_command_event({'command': 'echo awayword', 'timestamp': at})
+    orchestrator.save_waiting()
+    assert len(orchestrator.waiting) == 5 and orchestrator.analysis_queue.empty()
+
+    monkeypatch.setattr(db.session, 'commit', commit)
+    orchestrator.save_waiting()
+
+    assert not orchestrator.waiting and orchestrator.analysis_queue.qsize() == 3
+    with app.app_context():
+        copies = ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('awayword%')).order_by(ClipboardEvent.id).all()
+        window = ActivityEvent.query.filter_by(window_title='awayword').one()
+        command = CommandEvent.query.filter_by(command='echo awayword').one()
+        assert [copy.raw_content for copy in copies] == ['awayword one', 'awayword two', 'awayword image']
+        assert OCRResult.query.filter_by(clipboard_event_id=copies[2].id).one().confidence == 0.9
+        assert os.listdir(tmp_path) == [os.path.basename(copies[2].image_path)]
+        assert {row.timestamp for row in [*copies, window, command]} == {at}
+        for row in [*copies, window, command]:
+            db.session.delete(row)
+        db.session.commit()
+
+
+def test_an_event_the_database_refuses_does_not_block_the_waiting_ones(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import CommandEvent
+
+    orchestrator.waiting = [('command', CommandEvent(command=object())), ('command', CommandEvent(command='echo waited'))]
+    orchestrator.save_waiting()
+    assert not orchestrator.waiting
+    with app.app_context():
+        db.session.delete(CommandEvent.query.filter_by(command='echo waited').one())
+        db.session.commit()
+
+
+def test_an_image_left_by_a_capture_that_stopped_before_saving_is_removed(app, orchestrator, tmp_path, monkeypatch):
+    import images
+    from agents import ocr_agent
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    source = tmp_path / 'source'
+    source.write_bytes(b'left')
+    ocr_agent.OCRAgent._store_image(str(source), b'left')
+    (tmp_path / 'other.png').touch()  # Not known to this database, so not ours to judge
+
+    orchestrator.unsaved_images |= images.left_unsaved()
+    orchestrator.remove_deleted_images()
+
+    assert sorted(os.listdir(tmp_path)) == ['other.png', 'source']
+
+
+def test_embeddings_are_made_once_the_model_works_again(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    works = False
+    monkeypatch.setattr(orchestrator, '_analyse', lambda text: (None, None, [1.0] if works else None))
+    with app.app_context():
+        events = [ClipboardEvent(raw_content=f'modelword {i}', content_type='text') for i in range(3)]
+        db.session.add_all(events)
+        db.session.commit()
+        ids = [event.id for event in events]
+    orchestrator.queue_unfinished_analysis()
+    assert not orchestrator.embeddings_missing
+    while not orchestrator.analysis_queue.empty():
+        orchestrator.analysis_queue.get()
+
+    orchestrator.analyse_clipboard_event(ids[0])
+    assert orchestrator.embeddings_missing and not orchestrator.embeddings_work
+    works = True
+    orchestrator.analyse_clipboard_event(ids[1])
+    assert orchestrator.embeddings_missing and orchestrator.embeddings_work
+    assert set(ids) - {ids[1]} <= set(_drain(orchestrator, orchestrator.queue_unfinished_analysis))
+    with app.app_context():
+        ClipboardEvent.query.filter(ClipboardEvent.id.in_(ids)).delete()
+        db.session.commit()
+
+
+def test_bash_hook_keeps_a_pasted_block_apart_when_history_drops_old_repeats(hooked, tmp_path):
+    (tmp_path / 'sub').mkdir()
+    run_shell(tmp_path, 'bash', 'echo a\necho b\n\x1b[200~cd sub\nfalse\necho c\necho a\necho b\x1b[201~\n echo secret\nexit\n',
+              before='HISTCONTROL=ignoreboth:erasedups', term='xterm')
+    assert [(c['command'], c['exit_code'], c['cwd'] == str(tmp_path)) for c in hooked.read_new_commands()] == [
+        ('echo a', 0, True), ('echo b', 0, True), ('cd sub', 0, True), ('false', 1, False), ('echo c', 0, False),
+        ('echo a', 0, False), ('echo b', 0, False)]
+
+
+def test_bash_hook_does_not_save_the_last_command_of_an_earlier_terminal(hooked, tmp_path):
+    (tmp_path / '.bash_history').write_text('echo from yesterday\n')
+    run_shell(tmp_path, 'bash', ' echo secret\necho today\nexit\n', before='HISTCONTROL=ignoreboth:erasedups')
+    assert [c['command'] for c in hooked.read_new_commands()] == ['echo today']

@@ -16,6 +16,9 @@ SENSITIVE_PLACEHOLDER = "[SENSITIVE_CONTENT_FILTERED]"
 IMAGE_DIR = os.path.expanduser(os.path.expandvars(
     os.getenv('IMAGE_DIR') or '~/.local/share/agentic_logger/images'))
 
+# Name ending of an empty file next to an image whose event is not saved yet
+UNSAVED = '.unsaved'
+
 # Window fields that go through the filter, as the copied text does
 WINDOW_FIELDS = ('window_title', 'application', 'url')
 
@@ -228,6 +231,8 @@ class OCRAgent:
         os.makedirs(IMAGE_DIR, mode=0o700, exist_ok=True)
         os.chmod(IMAGE_DIR, 0o700)
         image_path = os.path.join(IMAGE_DIR, f"{hashlib.sha256(image_data).hexdigest()}.png")
+        # Until its event is saved, so a capture that stops before that leaves no image nobody can find
+        open(image_path + UNSAVED, 'w').close()
         fd = os.open(image_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'wb') as image, open(source_path, 'rb') as source:
             os.fchmod(image.fileno(), 0o600)

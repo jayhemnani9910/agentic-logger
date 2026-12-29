@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy import Text, cast, exists, func, or_
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import aliased
 
 import images
@@ -46,6 +47,18 @@ except ValueError:
 # top, so naming a password manager does not switch private browser windows back on
 EXCLUDE_WINDOWS = ['private browsing', 'incognito', 'inprivate'] + [
     word.strip().lower() for word in os.getenv('EXCLUDE_WINDOWS', '').split(',') if word.strip()]
+
+
+# Events kept in memory while the database is away
+MAX_WAITING = 5000
+
+
+def database_away(error: Exception) -> bool:
+    """Whether a save failed because the database cannot be reached, is starting or stopping, or is out of space"""
+    if not isinstance(error, OperationalError):
+        return False
+    code = getattr(error.orig, 'pgcode', None)
+    return code is None or code.startswith(('57P', '53'))
 
 
 def is_excluded(window: Optional[Dict[str, Any]]) -> bool:
@@ -85,14 +98,60 @@ class EventOrchestrator:
         # Copies whose summary was tried again in this run, so one that always fails is not retried forever
         self.summaries_failed: Dict[int, int] = {}  # Event id -> how often
         # Image files whose event could not be saved, removed later unless a retry worked
-        self.unsaved_images: set[Optional[str]] = set()
+        self.unsaved_images: set[str] = set()
         self._image_lock = threading.Lock()
+        # Events that could not be saved because the database was away, oldest first
+        self.waiting: list[Tuple[str, ClipboardEvent | ActivityEvent | CommandEvent]] = []
+        self._waiting_lock = threading.Lock()
+        # Whether copies may lack an embedding, and whether the last one asked for came
+        self.embeddings_missing = True
+        self.embeddings_work = True
 
         self.running = False
 
     def _emit(self, event_type: str, event):
         if self.on_event_callback:
             self.on_event_callback(event_type, event.to_dict())
+
+    def _write(self, event_type: str, event):
+        with self.app.app_context():
+            self.db.session.add(event)
+            try:
+                self.db.session.commit()
+            except Exception:
+                self.db.session.rollback()  # Makes the event new again, so it can be saved later
+                raise
+            if isinstance(event, ClipboardEvent):
+                if event.image_path:
+                    images.mark_saved(event.image_path)
+                self.analysis_queue.put(event.id)
+            self._emit(event_type, event)
+
+    def _save(self, event_type: str, event):
+        """Save an event, or keep it until the database is back"""
+        try:
+            self._write(event_type, event)
+        except Exception as e:
+            if not database_away(e) or len(self.waiting) >= MAX_WAITING:
+                raise
+            with self._waiting_lock:
+                self.waiting.append((event_type, event))
+            print(f"   The database is away, {len(self.waiting)} waiting to be saved")
+
+    def save_waiting(self):
+        """Save what was captured while the database was away"""
+        with self._waiting_lock:
+            while self.waiting:
+                event_type, event = self.waiting[0]
+                for row in [event, *getattr(event, 'ocr_results', [])]:
+                    row.id = None  # From the failed save
+                try:
+                    self._write(event_type, event)
+                except Exception as e:
+                    if database_away(e):
+                        return
+                    print(f"   Giving up on an event that cannot be saved: {e}")
+                self.waiting.pop(0)
 
     @staticmethod
     def _is_valid_json(content: str) -> bool:
@@ -194,12 +253,8 @@ class EventOrchestrator:
         event = self._clipboard_event(content, content_type, activity)
         event.timestamp = copied_at or datetime.utcnow()
 
-        with self.app.app_context():
-            self.db.session.add(event)
-            self.db.session.commit()
-            print(f"   Saved {content_type}, {len(content)} chars")
-            self._emit('clipboard_text', event)
-            self.analysis_queue.put(event.id)
+        self._save('clipboard_text', event)
+        print(f"   {content_type}, {len(content)} chars")
 
     def _process_image_event(self, image_data: bytes, copied_at: Optional[datetime] = None):
         """Process image clipboard event"""
@@ -214,7 +269,7 @@ class EventOrchestrator:
             if not ocr_result or not ocr_result.get('success'):
                 print(f"   OCR failed: {ocr_result.get('error') if ocr_result else 'Unknown'}")
                 return
-            image_path = ocr_result.get('image_path')
+            image_path = ocr_result.get('image_path') or ''
             try:
                 self._save_image_event(ocr_result, activity, copied_at)
             except Exception:
@@ -230,18 +285,9 @@ class EventOrchestrator:
         # Reading a big image takes seconds
         event.timestamp = copied_at or datetime.utcnow()
 
-        with self.app.app_context():
-            self.db.session.add(event)
-            self.db.session.flush()
-            self.db.session.add(OCRResult(
-                clipboard_event_id=event.id,
-                extracted_text=extracted_text,
-                confidence=ocr_result.get('confidence', 0.0)
-            ))
-            self.db.session.commit()
-            print(f"   Saved image, {len(extracted_text)} chars of OCR text")
-            self._emit('clipboard_image', event)
-            self.analysis_queue.put(event.id)
+        OCRResult(clipboard_event=event, extracted_text=extracted_text, confidence=ocr_result.get('confidence', 0.0))
+        self._save('clipboard_image', event)
+        print(f"   Image, {len(extracted_text)} chars of OCR text")
 
     def analyse_clipboard_event(self, event_id: int):
         """Fill in the summary, tags and embedding a saved clipboard event is missing"""
@@ -259,6 +305,9 @@ class EventOrchestrator:
 
             asked = self.llm_processor.available
             summary, tags, embedding = self._analyse(text)
+            if missing['embedding'] and text != SENSITIVE_PLACEHOLDER:
+                self.embeddings_work = bool(embedding)
+                self.embeddings_missing = self.embeddings_missing or not embedding
             found = {'processed_summary': summary, 'tags': tags, 'embedding': embedding}
             updates = {field: value for field, value in found.items() if value and missing[field]}
             if updates:
@@ -281,6 +330,7 @@ class EventOrchestrator:
                 or_(ClipboardEvent.embedding.is_(None), cast(ClipboardEvent.embedding, Text) == 'null'),
                 ClipboardEvent.raw_content.notin_(['', SENSITIVE_PLACEHOLDER]),
             ).order_by(ClipboardEvent.id.desc()).limit(limit)]
+        self.embeddings_missing = len(ids) == limit
         for event_id in ids:
             self.analysis_queue.put(event_id)
         return len(ids)
@@ -329,6 +379,8 @@ class EventOrchestrator:
         with self._image_lock, self.app.app_context():
             self.db.session.add_all(DeletedImage(path=path) for path in self.unsaved_images)
             self.db.session.commit()
+            for path in self.unsaved_images:
+                images.mark_saved(path)
             self.unsaved_images.clear()
             images.remove_deleted_images()
 
@@ -337,17 +389,19 @@ class EventOrchestrator:
         cutoff = datetime.utcnow() - timedelta(days=days)
         deleted = 0
         with self.app.app_context():
-            old_images = {path for (path,) in self.db.session.query(ClipboardEvent.image_path).filter(
-                ClipboardEvent.timestamp < cutoff, ClipboardEvent.image_path.isnot(None))}
-            # One by one for clipboard, so OCR rows go with them through the ORM cascade
-            # Locked first, as scrub does: each would otherwise wait for a row the other holds
-            for event in ClipboardEvent.query.filter(ClipboardEvent.timestamp < cutoff).with_for_update():
-                self.db.session.delete(event)
-                deleted += 1
-            for model in (ActivityEvent, CommandEvent):
-                deleted += model.query.filter(model.timestamp < cutoff).delete(synchronize_session=False)
-            self.db.session.add_all(DeletedImage(path=path) for path in old_images)
-            self.db.session.commit()
+            # In steps: a long history at once takes gigabytes, and starts over when capture stops meanwhile
+            # Locked first and by id, as scrub does: each would otherwise wait for a row the other holds
+            for model in (ClipboardEvent, ActivityEvent, CommandEvent):
+                while ids := [event_id for (event_id,) in self.db.session.query(model.id).filter(
+                        model.timestamp < cutoff).order_by(model.id).limit(500).with_for_update()]:
+                    if model is ClipboardEvent:
+                        paths = self.db.session.query(ClipboardEvent.image_path).filter(
+                            ClipboardEvent.id.in_(ids), ClipboardEvent.image_path.isnot(None)).distinct().all()
+                        self.db.session.add_all(DeletedImage(path=path) for (path,) in paths)
+                        OCRResult.query.filter(OCRResult.clipboard_event_id.in_(ids)).delete(synchronize_session=False)
+                    model.query.filter(model.id.in_(ids)).delete(synchronize_session=False)
+                    self.db.session.commit()
+                    deleted += len(ids)
         self.remove_deleted_images()
         return deleted
 
@@ -375,11 +429,15 @@ class EventOrchestrator:
         last_retention: Optional[float] = None
         while not self._stop_event.wait(30):
             try:
+                self.save_waiting()
                 if RETENTION_DAYS > 0 and (last_retention is None or time.monotonic() - last_retention > 3600):
                     last_retention = time.monotonic()
                     if deleted := self.remove_old_events(RETENTION_DAYS):
                         print(f"   Deleted {deleted} events older than {RETENTION_DAYS} days")
                 self.remove_deleted_images()
+                # unfinished_tasks counts the copy being analysed right now too
+                if self.embeddings_missing and self.embeddings_work and not self.analysis_queue.unfinished_tasks:
+                    self.queue_unfinished_analysis()
                 self.queue_missing_summaries()
                 self.embed_new_texts()
             except Exception as e:
@@ -398,6 +456,7 @@ class EventOrchestrator:
                 self.analyse_clipboard_event(event_id)
             except Exception as e:
                 print(f"   Analysis of event {event_id} failed: {e}")
+                self.embeddings_missing = True
             self.analysis_queue.task_done()
         self.analysis_queue.task_done()
 
@@ -409,18 +468,15 @@ class EventOrchestrator:
         # Not which one: the terminal or the system log would keep it after a delete
         print("\n🪟 Window")
 
-        with self.app.app_context():
-            event = ActivityEvent(
-                window_title=activity_data['window_title'],
-                application=activity_data['application'],
-                url=activity_data.get('url'),
-                event_metadata=json.dumps({
-                    'timestamp': utc_iso(activity_data['timestamp']),
-                })
-            )
-            self.db.session.add(event)
-            self.db.session.commit()
-            self._emit('activity', event)
+        self._save('activity', ActivityEvent(
+            timestamp=activity_data['timestamp'],
+            window_title=activity_data['window_title'],
+            application=activity_data['application'],
+            url=activity_data.get('url'),
+            event_metadata=json.dumps({
+                'timestamp': utc_iso(activity_data['timestamp']),
+            })
+        ))
 
     def _on_command_event(self, command_data: Dict[str, Any]):
         """Handle command execution event"""
@@ -431,23 +487,19 @@ class EventOrchestrator:
         command = filter_sensitive_content(command_data['command'])
         print("\n💻 Command")
 
-        with self.app.app_context():
-            event = CommandEvent(
-                command=command,
-                # When it ran, from the history file, not when capture read it
-                timestamp=command_data['timestamp'],
-                user_name=command_data.get('user'),
-                working_directory=filter_sensitive_content(command_data.get('cwd') or '') or None,
-                exit_code=command_data.get('exit_code'),
-                event_metadata=json.dumps({
-                    'shell': command_data.get('shell'),
-                    'timestamp': utc_iso(command_data['timestamp']),
-                    'duration': command_data.get('duration'),
-                })
-            )
-            self.db.session.add(event)
-            self.db.session.commit()
-            self._emit('command', event)
+        self._save('command', CommandEvent(
+            command=command,
+            # When it ran, from the history file, not when capture read it
+            timestamp=command_data['timestamp'],
+            user_name=command_data.get('user'),
+            working_directory=filter_sensitive_content(command_data.get('cwd') or '') or None,
+            exit_code=command_data.get('exit_code'),
+            event_metadata=json.dumps({
+                'shell': command_data.get('shell'),
+                'timestamp': utc_iso(command_data['timestamp']),
+                'duration': command_data.get('duration'),
+            })
+        ))
 
     def start(self):
         """Start orchestrator"""
@@ -455,6 +507,7 @@ class EventOrchestrator:
             return
 
         self.running = True
+        self.unsaved_images |= images.left_unsaved()
         print("🚀 Event Orchestrator started")
 
         self.analysis_thread = threading.Thread(target=self._analysis_loop, daemon=True)
@@ -476,6 +529,9 @@ class EventOrchestrator:
         self.clipboard_watcher.stop()
         self.activity_watcher.stop()
         self.command_logger.stop()
+        self.save_waiting()
+        if self.waiting:
+            print(f"   {len(self.waiting)} events are lost: the database is still away")
         self.analysis_queue.put(None)
         self._stop_event.set()
         self.report_status('stopped')

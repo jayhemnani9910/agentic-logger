@@ -68,43 +68,30 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         __agl_on bash || :
         __agl_one=1
         __agl_count=0
-        __agl_next=1
-        __agl_last=
         # $1 exit code of the last command, empty when the terminal closed while it ran
         __agl_save() {
-            local - i number seen saved command end=${EPOCHREALTIME/[^0-9]/}
+            local - i command end=${EPOCHREALTIME/[^0-9]/}
             set +eux
             __agl_on bash
-            ((__agl_count)) || return 0
-            # One entry for each number since the first of these commands, with a mark in front, as they can have many lines
-            number=${__agl_number[__agl_count - 1]}
-            saved=$(HISTTIMEFORMAT=$'\1' builtin history $((number - __agl_number[0] + 1)))
-            local -a text=()
-            while [[ $saved == *$'\1'* ]]; do
-                text[number--]=${saved##*$'\1'}
-                saved=${saved%$'\1'*}
-                saved=${saved%$'\n'*}
-            done
-            seen=$((__agl_next - 1))
             for ((i = 0; i < __agl_count; i++)); do
-                number=${__agl_number[i]}
-                command=${text[number]-}
-                # The same number means history left it out, as with a space in front. With erasedups an old entry may
-                # have gone for the new one; then the text differs
-                if [[ $number != "$seen" || $HISTCONTROL == *erasedups* && $command != "$__agl_last" ]] &&
-                    [[ -n $command && $command != ' '* ]]; then
-                    if ((i + 1 < __agl_count)); then
-                        __agl_write bash "${__agl_start[i]}" "${__agl_start[i + 1]}" "${__agl_code[i + 1]}" "${__agl_pwd[i]}" "$command"
-                    elif [[ $1$command != exit ]]; then
-                        __agl_write bash "${__agl_start[i]}" "$end" "$1" "${__agl_pwd[i]}" "$command"
-                    fi
-                fi
-                seen=$number
+                command=${__agl_entry[i]-}
+                # The same number and text as before mean history left it out, as with a space in front
+                [[ $command != "$__agl_last" ]] || continue
                 __agl_last=$command
+                command=${command#*[0-9][* ] }
+                [[ -n $command && $command != ' '* ]] || continue
+                if ((i + 1 < __agl_count)); then
+                    __agl_write bash "${__agl_start[i]}" "${__agl_start[i + 1]}" "${__agl_code[i + 1]}" "${__agl_pwd[i]}" "$command"
+                elif [[ $1$command != exit ]]; then
+                    __agl_write bash "${__agl_start[i]}" "$end" "$1" "${__agl_pwd[i]}" "$command"
+                fi
             done
             __agl_count=0
-            __agl_pwd=()
+            __agl_pwd=() __agl_entry=()
         } 2> /dev/null
+        # Last at each prompt, as the user's part may read commands of other terminals into the history
+        __agl_seen() { __agl_last=$(HISTTIMEFORMAT= builtin history 1); } 2> /dev/null
+        __agl_seen
         __agl_precmd() {
             local code=$?
             __agl_save $code
@@ -123,10 +110,15 @@ if [[ $- == *i* && -n ${ZSH_VERSION-} ]]; then
     precmd_functions=(__agl_precmd ${precmd_functions[@]:#__agl_precmd})
 elif [[ $- == *i* && -n ${BASH_VERSION-} && -n ${EPOCHREALTIME-} ]]; then
     # PS0 is expanded just before each command runs, also for every line of a pasted block, and prints nothing here. It
-    # notes the number of the command in the history, its start, the exit code of the one before, and the folder
-    [[ ${PS0-} == *__agl_count* ]] || PS0='${__agl_one:$((__agl_number[__agl_count] = \!, __agl_code[__agl_count] = $?, __agl_start[__agl_count] = ${EPOCHREALTIME/[^0-9]/}, 0))${__agl_one/1*${__agl_pwd[__agl_count]:=$PWD}/}:0}${__agl_one:$((__agl_count++, 0)):0}'"${PS0-}"
-    # First, so the exit code is still the command's own; && keeps it, also with set -e. The end is for commands of other
-    # terminals that the user's part reads into the history. A shell started from this one may not have the function
-    [[ ${PROMPT_COMMAND-} == *__agl_precmd* ]] ||
-        PROMPT_COMMAND='${__agl_dir:+__agl_precmd} && :'"${PROMPT_COMMAND:+; $PROMPT_COMMAND}"$'\n__agl_next=$HISTCMD'
+    # notes the exit code of the command before, the folder, the history entry and the start
+    [[ ${PS0-} == *__agl_count* ]] || PS0='${__agl_one:$((__agl_code[__agl_count] = $?, 0))${__agl_one/1*${__agl_pwd[__agl_count]:=$PWD}${__agl_entry[__agl_count]:=$(HISTTIMEFORMAT= builtin history 1 2> /dev/null)}/}:0}${__agl_one:$((__agl_start[__agl_count++] = ${EPOCHREALTIME/[^0-9]/}, 0)):0}'"${PS0-}"
+    if [[ ${PROMPT_COMMAND[*]-} != *__agl_precmd* ]]; then
+        # First, so the exit code is still the command's own; && keeps it, also with set -e. A shell started from this
+        # one may not have the functions
+        if [[ $BASH_VERSION != 5.0* && $(declare -p PROMPT_COMMAND 2> /dev/null) == 'declare -a'* ]]; then
+            PROMPT_COMMAND=('${__agl_dir:+__agl_precmd} && :' "${PROMPT_COMMAND[@]}" '${__agl_dir:+__agl_seen}')
+        else
+            PROMPT_COMMAND='${__agl_dir:+__agl_precmd} && :'"${PROMPT_COMMAND:+; $PROMPT_COMMAND}"$'\n${__agl_dir:+__agl_seen}'
+        fi
+    fi
 fi
