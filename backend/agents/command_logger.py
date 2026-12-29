@@ -61,7 +61,7 @@ class CommandLogger:
         self.positions: Dict[str, int] = {}
         # The bytes just before each position, to see whether the shell wrote its file anew
         self.tails: Dict[str, bytes] = {}
-        # Per shell, the earliest a command that is written next can have run: when its oldest terminal was opened
+        # The earliest a command that is written next can have run: when the oldest terminal was opened
         self.open_since = self._terminals_open_since()
         # Read from history but not saved yet
         self.pending: list[Dict[str, Any]] = []
@@ -112,24 +112,23 @@ class CommandLogger:
         return self._decode(path, data[:end])
 
     @staticmethod
-    def _terminals_open_since() -> Dict[str, float]:
-        """For each shell, when the oldest terminal that is open with it was opened; now if there is none"""
+    def _terminals_open_since() -> float:
+        """When the oldest terminal that is open with bash or zsh was opened; now if there is none"""
         now = time.time()
         if not os.path.exists('/proc/self/stat'):
-            return {'bash': 0.0, 'zsh': 0.0}  # Not known
-        oldest = {'bash': now, 'zsh': now}
+            return 0.0  # Not known
+        oldest = now
         for path in glob.glob('/proc/[0-9]*'):
             try:
                 with open(f'{path}/stat') as f:
                     name, _, fields = f.read().partition('(')[2].rpartition(')')
-                shell = 'zsh' if name.endswith('zsh') else 'bash'  # Also rbash
-                if not name.endswith(shell):
+                if not name.endswith(('bash', 'zsh')):  # Also rbash
                     continue
                 terminal, foreground, started = (int(fields.split()[n]) for n in (4, 5, 19))
                 # Nothing can be typed in a terminal while capture runs in it, unless in the background
                 if terminal and foreground != os.getpgrp():
                     running = time.clock_gettime(time.CLOCK_BOOTTIME) - started / os.sysconf('SC_CLK_TCK')
-                    oldest[shell] = min(oldest[shell], now - running)
+                    oldest = min(oldest, now - running)
             except (OSError, ValueError):
                 continue  # It ended meanwhile
         return oldest
@@ -259,7 +258,7 @@ class CommandLogger:
                         if command['timestamp'] is None or shell == 'bash' and '\n' in command['command']:
                             # It ran before the last change of the file, but many shells write only when they exit
                             command.update(timestamp=command['timestamp'] or _utc_from_epoch(written),
-                                           since=open_before[shell], until=written)
+                                           since=open_before, until=written)
                         commands.append(command)
             except OSError as e:
                 print(f"Error reading command history {path}: {e}")

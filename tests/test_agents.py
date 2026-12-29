@@ -1870,7 +1870,7 @@ def test_history_without_times_says_when_it_can_have_run(hooked, tmp_path):
     bash = tmp_path / '.bash_history'
     bash.write_text('')
     hooked._start_at_end(str(bash))
-    hooked.open_since = {'bash': 1000.0, 'zsh': 2000.0}
+    hooked.open_since = 1000.0
     bash.write_text('echo plain\n')
     os.utime(bash, (1004, 1004))
     command, = hooked.read_new_commands()
@@ -1970,11 +1970,11 @@ def test_a_command_without_a_time_counts_from_when_its_terminal_was_opened(hooke
         os.execvpe(shell, [shell, '-c', 'sleep 30; true'], shell_env(tmp_path))
     try:
         opened = time.time()
-        assert wait_for(lambda: hooked._terminals_open_since()[shell] < time.time() - 0.5)
-        hooked.open_since = {'bash': 0, 'zsh': 0}
+        assert wait_for(lambda: hooked._terminals_open_since() < time.time() - 0.5)
+        hooked.open_since = 0
         hooked._read_history()
-        assert hooked.open_since[shell] <= opened + 0.1  # Another one may be open since longer on this machine
-        history = tmp_path / f'.{shell}_history'
+        assert hooked.open_since <= opened + 0.1  # Another one may be open since longer on this machine
+        history = tmp_path / '.bash_history'  # Some keep it when they move to zsh
         history.write_text('true typed any time\n')
         command, = hooked.read_new_commands()
         assert command['since'] <= opened + 0.1
@@ -1989,7 +1989,7 @@ def test_lines_glued_to_a_timed_bash_command_count_as_without_a_time(hooked, tmp
     history = tmp_path / '.bash_history'
     history.write_text('')
     hooked._start_at_end(str(history))
-    hooked.open_since = {'bash': 1000.0, 'zsh': 1000.0}
+    hooked.open_since = 1000.0
     history.write_text('#1700000000\ntrue timed\n#1700000001\ntrue timed\ntrue in a pause\n')
     os.utime(history, (1700000500, 1700000500))
     one, glued = hooked.read_new_commands()
@@ -2002,7 +2002,7 @@ def test_a_terminal_counts_as_open_while_capture_runs_in_its_background(hooked, 
     import sys
     code = ('import os, sys; sys.path.insert(0, sys.argv[1])\n'
             'from agents.command_logger import CommandLogger\n'
-            'print("open", CommandLogger._terminals_open_since()["bash"], flush=True)')
+            'print("open", CommandLogger._terminals_open_since(), flush=True)')
     (tmp_path / 'look.py').write_text(code)
     backend = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'backend')
     look = f'{sys.executable} {tmp_path}/look.py {backend}'

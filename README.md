@@ -83,6 +83,7 @@ The times matter. When capture cannot tell whether a command is new or ran durin
 
 - After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed.
 - When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. Use the hook there.
+- A session about as long as the history limit (500 commands in plain bash, 1000 in Fedora or after zsh's first-run questions) is not saved when the shell writes it only at its exit. Save each command right away as above, or raise the limit.
 
 ## How it works
 
