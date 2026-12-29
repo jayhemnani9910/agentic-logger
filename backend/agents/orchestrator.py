@@ -58,7 +58,7 @@ PRIVATE_FIREFOX = [
 # Nothing is saved from windows with one of these words in their title or app name. The user's own words come on
 # top, so naming a password manager does not switch private browser windows back on
 EXCLUDE_WINDOWS = PRIVATE_FIREFOX + ['incognito', 'inprivate'] + [
-    word for entry in os.getenv('EXCLUDE_WINDOWS', '').split(',') if (word := entry.strip(' \t"\'').lower())]
+    word for entry in os.getenv('EXCLUDE_WINDOWS', '').split(',') if (word := entry.strip().strip('"\'').strip().lower())]
 
 
 # Events kept in memory while the database is away
@@ -273,8 +273,9 @@ class EventOrchestrator:
         if self.paused() or self.clipboard_watcher.previous_check < resumed:
             return
         window = self.activity_watcher.get_current()
-        # Many people copy and switch away before the clipboard is checked
-        if any(map(is_excluded, [window, *self.activity_watcher.recently_seen()])):
+        # Many people copy and switch away before the clipboard is checked, which takes longer after a very big copy
+        unchecked = time.time() - self.clipboard_watcher.previous_check
+        if any(map(is_excluded, [window, *self.activity_watcher.recently_seen(unchecked)])):
             return
         print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
 

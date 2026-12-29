@@ -22,12 +22,25 @@ ALREADY_RUNNING = 75
 # Add backend to path
 sys.path.append(os.path.join(ROOT, 'backend'))
 
+
+def exclusions_lost(env_file: str) -> bool:
+    """Whether .env names windows to exclude in a line that cannot be read, as when each word has its own quotes"""
+    if 'EXCLUDE_WINDOWS' in os.environ or not os.path.exists(env_file):
+        return False
+    with open(env_file, errors='replace') as f:
+        return any(re.match(r'\s*(export\s+)?EXCLUDE_WINDOWS\s*=', line) for line in f)
+
+
 try:
     from dotenv import dotenv_values, load_dotenv
     # Before the agent imports, which read OLLAMA_*, IMAGE_DIR and the rest at import time;
     # only when run, so importing this file (as the tests do) never reads a real .env
     if __name__ == '__main__':
         load_dotenv(os.path.join(ROOT, '.env'))
+        if exclusions_lost(os.path.join(ROOT, '.env')):
+            print("❌ The EXCLUDE_WINDOWS line in .env cannot be read, so those windows would be saved. "
+                  "Write it without quotes: EXCLUDE_WINDOWS=KeePassXC,My Bank")
+            sys.exit(1)
 
     import psycopg2
     from flask import Flask

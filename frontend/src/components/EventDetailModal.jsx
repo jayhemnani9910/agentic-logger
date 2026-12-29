@@ -109,6 +109,9 @@ const CommandOverview = ({ data: { basic, duration } }) => (
 
 const OVERVIEWS = { clipboard: ClipboardOverview, activity: ActivityOverview, command: CommandOverview };
 
+// Not written inside Nearby: a new function each time would scroll back whenever the list behind it refreshes
+const showRow = (row) => row?.scrollIntoView({ block: 'center' });
+
 // Copies, windows and commands from just before and after this event
 const Nearby = ({ timestamp, eventType, eventId, onOpen }) => {
   const [items, setItems] = useState(null);
@@ -131,6 +134,7 @@ const Nearby = ({ timestamp, eventType, eventId, onOpen }) => {
           return (
             <div
               key={`${item.type}-${item.id}`}
+              ref={current ? showRow : undefined}
               className={`nearby-item ${current ? 'current' : ''}`}
               {...(current ? {} : clickable(() => onOpen(item.type, item.id)))}
             >

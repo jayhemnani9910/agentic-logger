@@ -38,6 +38,7 @@ const ActivityDashboard = () => {
   const [failedOnly, setFailedOnly] = useState(false);
   const [capture, setCapture] = useState(null); // {state, last_seen}
   const latestLoad = useRef(0);
+  const loadingSince = useRef(0); // 0 when nothing is on its way
   const latestSearch = useRef(0);
 
   const openEvent = (eventType, eventId) => setSelectedEvent({ eventType, eventId });
@@ -52,7 +53,9 @@ const ActivityDashboard = () => {
   const load = useCallback(async () => {
     const thisLoad = ++latestLoad.current;
     const eventType = LIST_TABS[activeTab];
+    loadingSince.current = 0;
     if (!eventType && activeTab !== 'stats') return;
+    loadingSince.current = Date.now();
     try {
       if (eventType) {
         const params = { limit, hours };
@@ -70,6 +73,8 @@ const ActivityDashboard = () => {
       setLoadError(null);
     } catch (err) {
       if (thisLoad === latestLoad.current) setLoadError(errorMessage(err));
+    } finally {
+      if (thisLoad === latestLoad.current) loadingSince.current = 0;
     }
   }, [activeTab, limit, hours, filter, contentType, failedOnly]);
 
@@ -83,7 +88,8 @@ const ActivityDashboard = () => {
     loadCapture();
     const timer = setInterval(() => {
       if (document.hidden) return;
-      load();
+      // Asking again would throw away a slow answer; one that never comes is given up on after a minute
+      if (Date.now() - loadingSince.current > 60000) load();
       loadCapture();
     }, REFRESH_MS);
     return () => clearInterval(timer);

@@ -69,9 +69,13 @@ class ActivityWatcher:
     def _read_x11_window(self) -> Optional[tuple[str, Optional[str]]]:
         """Return (title, app name) of the focused window through xdotool"""
         def read(*command: str) -> Optional[str]:
-            # Titles of old programs are not always UTF-8; without them an excluded window would go unnoticed
-            result = subprocess.run(command, capture_output=True, timeout=2, encoding='utf-8', errors='replace')
-            return result.stdout.strip() if result.returncode == 0 else None
+            # Old programs give their title in Latin-1; without it an excluded window would go unnoticed
+            for encoding in ('utf-8', 'latin-1'):
+                try:
+                    result = subprocess.run(command, capture_output=True, timeout=2, encoding=encoding)
+                    return result.stdout.strip() if result.returncode == 0 else None
+                except UnicodeDecodeError:
+                    continue
 
         window_id = read('xdotool', 'getactivewindow')
         title = window_id and read('xdotool', 'getwindowname', window_id)
@@ -132,7 +136,7 @@ class ActivityWatcher:
     def _check_activity(self):
         """Check if active window changed"""
         window_info = self._get_active_window()
-        self._seen = [*self._seen[-2:], (time.monotonic(), window_info)]
+        self._seen = [*self._seen[-60:], (time.monotonic(), window_info)]
         if self._warned == self.window_calls_answers:
             self._warned = not self.window_calls_answers
             print("Warning: the 'Window Calls' GNOME extension does not answer (usual while the screen is locked). Until it "
@@ -153,9 +157,9 @@ class ActivityWatcher:
             self.last_window = current_window
             self.last_app = current_app
     
-    def recently_seen(self) -> list:
-        """The windows seen in the time of one check and a little more"""
-        since = time.monotonic() - self.check_interval - 2
+    def recently_seen(self, seconds: float) -> list:
+        """The windows open in the last seconds; each may have been seen up to one check earlier"""
+        since = time.monotonic() - self.check_interval - max(seconds, 2)
         return [window for seen_at, window in self._seen if seen_at > since]
 
     def _watch_loop(self):
