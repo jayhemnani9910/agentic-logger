@@ -84,7 +84,7 @@ class ClipboardWatcher:
         self.thread = None
         self.check_interval = check_interval
         self.platform = self._detect_platform()
-        self.previous_check = self.this_check = time.time()  # When the last two checks began
+        self.previous_check = self.this_check = time.time()  # When the last two checks that worked began
         self.fallback_polling = False
 
         self.fallback_polling = self.platform == 'pyperclip' or self.platform == 'none'
@@ -196,6 +196,7 @@ class ClipboardWatcher:
             return {**content, 'stamp': copied_at} if content else None
         except Exception as e:
             print(f"Error reading clipboard: {e}")
+            self.this_check = self.previous_check  # It saw nothing: the copy may be as old as the check before
             return None
 
     def _read_clipboard(self, targets: list) -> Optional[Dict[str, Any]]:

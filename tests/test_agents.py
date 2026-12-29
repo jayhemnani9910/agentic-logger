@@ -2218,3 +2218,25 @@ def test_big_texts_are_checked_for_code_quickly():
         ClipboardEventExtractor.is_code(part * (300_000 // len(part)))
         ClipboardEventExtractor.is_code('import ' + part * (300_000 // len(part)))
     assert time.monotonic() - began < 10
+
+
+def test_checks_that_fail_do_not_make_a_copy_look_new(monkeypatch):
+    """A program that hangs from the pause until after it must not get its copy from the pause saved"""
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    seen = []
+    watcher = ClipboardWatcher(on_change_callback=lambda copy: seen.append(watcher.previous_check))
+    watcher.platform = 'xclip'
+    worked = watcher.this_check = time.time() - 30
+
+    def hangs(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, 2)
+
+    monkeypatch.setattr(subprocess, 'run', hangs)
+    for _ in range(3):
+        watcher._check_clipboard()
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: subprocess.CompletedProcess(
+        command, 0, 'UTF8_STRING' if 'TARGETS' in command else 'copied in the pause', ''))
+    watcher._check_clipboard()
+    assert seen == [worked]
