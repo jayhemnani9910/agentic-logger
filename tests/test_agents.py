@@ -1908,3 +1908,13 @@ def test_finds_its_place_after_duplicates_are_removed(logger, before, after, new
         command_logger._start_at_end(path)
     zsh.write_text('\n'.join(after) + '\n')
     assert [c['command'] for c in command_logger.read_new_commands()] == new
+
+
+@pytest.mark.parametrize('setting', ['PROMPT_COMMAND="history -a; $PROMPT_COMMAND"',
+                                     'PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }history -a"',
+                                     'PROMPT_COMMAND=("history -a" "${PROMPT_COMMAND[@]}")'])
+def test_bash_hook_keeps_exit_codes_after_loading_the_settings_again(hooked, tmp_path, setting):
+    reload = 'source ~/.bashrc'
+    run_shell(tmp_path, 'bash', f'false\n{reload}\n(exit 3)\n{reload}\n(exit 4)\nnosuch\nexit\n', before=setting)
+    codes = [(c['command'], c['exit_code']) for c in hooked.read_new_commands() if c['command'] != reload]
+    assert codes == [('false', 1), ('(exit 3)', 3), ('(exit 4)', 4), ('nosuch', 127)]
