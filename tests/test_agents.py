@@ -1174,9 +1174,9 @@ def test_what_began_in_a_pause_is_not_saved_after_it(app, orchestrator, tmp_path
     command('pausetest after', 5)
 
     watcher = orchestrator.clipboard_watcher
-    watcher.previous_check = now - 15  # Busy with a big image since then
+    watcher.previous_check = now - 18  # Busy with a big image since before the resume
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied in the pause'})
-    watcher.previous_check = now - 1
+    watcher.previous_check = now - 11  # Seen during the wait of the resume, so this one is newer
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied after it'})
 
     with app.app_context():
@@ -1353,3 +1353,17 @@ def test_a_resume_that_waits_gives_way_to_what_comes_after(tmp_path, meanwhile, 
 def test_a_broken_line_does_not_hide_the_other_pauses(orchestrator, tmp_path):
     (tmp_path / 'paused-times').write_text(' 2000\n1000 1010\nx y\n')
     assert orchestrator.past_pauses() == [(1000, 1011)]
+
+
+@pytest.mark.parametrize('content, is_json', [
+    ('{"a": 1}', True), (' [1, 2]\n', True), ('4200', False), ('true', False), ('"quoted"', False), ('[' * 100_000, False),
+])
+def test_what_counts_as_json(app, orchestrator, content, is_json):
+    from extensions import db
+    from models_extended import ClipboardEvent
+    orchestrator._on_clipboard_event({'type': 'text', 'content': content})
+    with app.app_context():
+        event = ClipboardEvent.query.filter_by(raw_content=content).one()
+        assert event.event_metadata['content']['is_json'] is is_json
+        db.session.delete(event)
+        db.session.commit()

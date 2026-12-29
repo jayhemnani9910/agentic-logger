@@ -153,6 +153,7 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted, onOpen }) =>
   const [activeTab, setActiveTab] = useState('overview');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const content = useRef(null);
+  const pressedOutside = useRef(false);
   const address = `${apiUrl}/api/${API_KINDS[eventType]}/${eventId}`;
 
   useEffect(() => {
@@ -193,7 +194,12 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted, onOpen }) =>
   const tabs = { overview: '📊 Overview', nearby: '🕒 Around this moment', metadata: '⚙️ Metadata' };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div
+      className="modal-overlay"
+      // Only a click that also began here: selecting text may end outside the window
+      onMouseDown={(e) => { pressedOutside.current = e.target === e.currentTarget; }}
+      onClick={() => pressedOutside.current && onClose()}
+    >
       <div
         className="modal-content"
         role="dialog"

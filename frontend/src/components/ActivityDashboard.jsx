@@ -6,6 +6,7 @@ import EventDetailModal from './EventDetailModal';
 import { API_KINDS, CopyButton, apiUrl, clickable, errorMessage, formatDuration, formatWhen } from './shared';
 
 const PAGE = 50;
+const SEARCH_LIMIT = 50;
 const REFRESH_MS = 10000;
 
 const CAPTURE_STATES = {
@@ -124,7 +125,7 @@ const ActivityDashboard = () => {
         if (thisSearch !== latestSearch.current) return;
         setSemanticResults(data.results);
       } else {
-        const { data } = await axios.post(`${apiUrl}/api/search`, { query, limit: 50 });
+        const { data } = await axios.post(`${apiUrl}/api/search`, { query, limit: SEARCH_LIMIT });
         if (thisSearch !== latestSearch.current) return;
         setSearchResults(data.data);
       }
@@ -403,7 +404,7 @@ const ActivityDashboard = () => {
                   <div className="stats-list">
                     {stats.top_applications.map((app, idx) => (
                       <div key={idx} className="stats-item">
-                        <div className="stats-item-name">{app.app}</div>
+                        <div className="stats-item-name">{app.app || 'Unknown App'}</div>
                         <div className="stats-item-bar">
                           <div 
                             className="stats-item-fill"
@@ -423,7 +424,7 @@ const ActivityDashboard = () => {
                   <div className="stats-list">
                     {stats.top_clipboard_sources.map((app, idx) => (
                       <div key={idx} className="stats-item">
-                        <div className="stats-item-name">{app.app}</div>
+                        <div className="stats-item-name">{app.app || 'Unknown App'}</div>
                         <div className="stats-item-bar">
                           <div 
                             className="stats-item-fill"
@@ -483,7 +484,7 @@ const ActivityDashboard = () => {
               {/* Keyword Results */}
               {searchResults.length > 0 && (
                 <div className="search-results-section">
-                  <h3>🔍 Keyword Results ({searchResults.length})</h3>
+                  <h3>🔍 Keyword Results ({searchResults.length < SEARCH_LIMIT ? searchResults.length : `the newest ${SEARCH_LIMIT}`})</h3>
                   <div className="search-results">
                     {searchResults.map((result, idx) => (
                       <div

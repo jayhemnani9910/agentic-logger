@@ -152,7 +152,8 @@ def register_extended_routes(app):
         if model is None:
             return jsonify({'success': False, 'error': 'Not found'}), 404
         try:
-            event = db.session.get(model, event_id)
+            # Locked before its OCR row, in the order scrub takes them, or the two could wait for each other
+            event = db.session.get(model, event_id, with_for_update=True)
             if not event:
                 return jsonify({'success': False, 'error': 'Event not found'}), 404
 

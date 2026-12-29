@@ -34,6 +34,7 @@ def filter_window(window: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 # While this file exists nothing is captured; ./capture.sh pause and resume create and remove it
 PAUSE_FILE = os.path.expanduser('~/.local/share/agentic_logger/paused')
+RESUME_WAIT_SECONDS = 6  # As in capture.sh
 
 # Events older than this many days are deleted; 0 keeps everything
 try:
@@ -95,10 +96,13 @@ class EventOrchestrator:
 
     @staticmethod
     def _is_valid_json(content: str) -> bool:
+        # A number or a word like true is valid JSON too, but nobody calls it that
+        if not content.lstrip().startswith(('{', '[')):
+            return False
         try:
             json.loads(content)
             return True
-        except (json.JSONDecodeError, ValueError):
+        except (ValueError, RecursionError):  # The second for thousands of brackets inside each other
             return False
 
     def _content_metadata(self, content: str) -> Dict[str, Any]:
@@ -165,9 +169,10 @@ class EventOrchestrator:
 
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
-        # Reading a big image can take longer than resume waits; the next copy seen may then be from the pause
-        ended = max((ended for _, ended in self.past_pauses()), default=0)
-        if self.paused() or self.clipboard_watcher.previous_check < ended:
+        # Reading a big image can take longer than resume waits. When there was no check in that whole wait, the copy
+        # seen now may be from the pause
+        resumed = max((ended for _, ended in self.past_pauses()), default=0) - RESUME_WAIT_SECONDS
+        if self.paused() or self.clipboard_watcher.previous_check < resumed:
             return
         print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
 
@@ -335,7 +340,8 @@ class EventOrchestrator:
             old_images = {path for (path,) in self.db.session.query(ClipboardEvent.image_path).filter(
                 ClipboardEvent.timestamp < cutoff, ClipboardEvent.image_path.isnot(None))}
             # One by one for clipboard, so OCR rows go with them through the ORM cascade
-            for event in ClipboardEvent.query.filter(ClipboardEvent.timestamp < cutoff):
+            # Locked first, as scrub does: each would otherwise wait for a row the other holds
+            for event in ClipboardEvent.query.filter(ClipboardEvent.timestamp < cutoff).with_for_update():
                 self.db.session.delete(event)
                 deleted += 1
             for model in (ActivityEvent, CommandEvent):
