@@ -40,7 +40,7 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. The same goes for the start of capture. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
 
 While a copied text of several megabytes is checked for passwords, about a second per megabyte, only the last of the copies made meanwhile is saved.
 
@@ -104,7 +104,7 @@ flowchart LR
 
 The dashboard refreshes itself every 10 seconds, and says at the top when capture is paused or not running. Copy anything back with one click, also pictures, filter a list by text, app or kind, or show only the commands that failed. What counts as code is a guess from how its lines look.
 
-Search in two ways: press Enter to search by meaning, or Shift+Enter to find exact words in copies, windows and commands.
+Search in two ways: press Enter to search by meaning, or Shift+Enter to find exact words in copies, windows and commands. Of a long copy only the start, about 200 words, counts in the search by meaning; use Shift+Enter for the rest.
 
 Open any event and choose **Around this moment** to see what you copied, looked at and ran in the 10 minutes before and after it, for example the page and the error that led to a fix.
 

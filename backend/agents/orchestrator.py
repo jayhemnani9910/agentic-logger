@@ -106,6 +106,8 @@ class EventOrchestrator:
         # Ollama can take seconds per copy, so copies are saved first and analysed here
         self.analysis_queue: queue.Queue[Optional[int]] = queue.Queue()
         self.analysis_thread: Optional[threading.Thread] = None
+        # Search by meaning must not wait until a slow Ollama is through with the copies before
+        self.embedding_queue: queue.Queue[Optional[int]] = queue.Queue()
         # Reading a big picture takes many seconds, in which others may be copied: with its time and window at the copy
         self.image_queue: queue.Queue[Tuple[bytes, Optional[datetime], Optional[Dict[str, Any]]]] = queue.Queue(maxsize=20)
         self.image_thread: Optional[threading.Thread] = None
@@ -145,6 +147,7 @@ class EventOrchestrator:
         if isinstance(event, ClipboardEvent):
             if event.image_path:
                 images.mark_saved(event.image_path)
+            self.embedding_queue.put(event.id)
             self.analysis_queue.put(event.id)
         self._emit(event_type, event)
 
@@ -373,6 +376,20 @@ class EventOrchestrator:
                 self.ollama_failed[event_id] = (self.ollama_failed.get(event_id, (0,))[0] + 1, time.monotonic())
             print(f"   Analysed event {event_id}, summary: {bool(summary)}")
 
+    def save_embedding(self, event_id: int):
+        """Make a new copy findable by meaning; when this fails, its analysis tries again"""
+        with self.app.app_context():
+            copy = ClipboardEvent.query.filter(ClipboardEvent.id == event_id, ClipboardEvent.embedding.is_(None))
+            text = copy.with_entities(ClipboardEvent.raw_content).scalar()
+            self.db.session.commit()
+            if not text or text == SENSITIVE_PLACEHOLDER:
+                return
+            embedding = self.llm_processor.generate_embedding(text)
+            if embedding:
+                # Only while the text is unchanged: a scrub or delete meanwhile wins
+                copy.filter(ClipboardEvent.raw_content == text).update({'embedding': embedding}, synchronize_session=False)
+                self.db.session.commit()
+
     def queue_unfinished_analysis(self, limit: int = 100) -> int:
         """Queue the newest copies saved without an embedding, e.g. when capture stopped before analysing them"""
         with self.app.app_context():
@@ -383,6 +400,7 @@ class EventOrchestrator:
             ).order_by(ClipboardEvent.id.desc()).limit(limit)]
         self.embeddings_missing = len(ids) == limit
         for event_id in ids:
+            self.embedding_queue.put(event_id)
             self.analysis_queue.put(event_id)
         return len(ids)
 
@@ -518,6 +536,13 @@ class EventOrchestrator:
                 # The failed app context already removed its session, which rolled it back
                 print(f"   Cleanup failed: {e}")
 
+    def _embedding_loop(self):
+        while (event_id := self.embedding_queue.get()) is not None:
+            try:
+                self.save_embedding(event_id)
+            except Exception as e:
+                print(f"   Embedding of event {event_id} failed: {e}")
+
     def _analysis_loop(self):
         # Here and not in start: with a long history this takes seconds, and capture must not wait for it
         try:
@@ -592,7 +617,7 @@ class EventOrchestrator:
         self.report_status('paused' if self.paused() else 'running')
         self.image_thread = threading.Thread(target=self._image_loop, daemon=True)
         self.image_thread.start()
-        for loop in (self._status_loop, self._cleanup_loop):
+        for loop in (self._status_loop, self._cleanup_loop, self._embedding_loop):
             threading.Thread(target=loop, daemon=True).start()
         self.clipboard_watcher.start()
         self.activity_watcher.start()
@@ -613,6 +638,7 @@ class EventOrchestrator:
         self.save_waiting()
         if self.waiting:
             print(f"   {len(self.waiting)} events are lost: the database is still away")
+        self.embedding_queue.put(None)
         self.analysis_queue.put(None)
         self.report_status('stopped')
         print("🛑 Event Orchestrator stopped")

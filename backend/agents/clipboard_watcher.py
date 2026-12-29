@@ -246,6 +246,7 @@ class ClipboardWatcher:
 
     def _skip_current_copy(self):
         """Count what is on the clipboard now as seen, or every restart saves it again, even after it was deleted"""
+        self.this_check = time.time()
         current = self._get_clipboard_content()
         if current and current['content']:
             self.last_hash = self._hash(current['content'])
@@ -265,7 +266,8 @@ class ClipboardWatcher:
 
         content_hash = self._hash(content)
         if content_hash != self.last_hash:
-            if self.on_change_callback:
+            # Without a check that worked before, the copy may be from before the start
+            if self.on_change_callback and self.previous_check:
                 try:
                     self.on_change_callback(content_data)
                 except Exception:
@@ -300,6 +302,7 @@ class ClipboardWatcher:
                   "or wl-clipboard (other Wayland desktops).")
             return
         
+        self.previous_check = 0.0
         self._skip_current_copy()
         self.running = True
         self._stop_event.clear()

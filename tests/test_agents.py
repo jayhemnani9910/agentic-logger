@@ -2265,3 +2265,51 @@ def test_a_program_that_lists_its_formats_in_another_order_is_read(monkeypatch):
         command, 0, next(formats) if 'TARGETS' in command else 'a copy', ''))
     watcher._check_clipboard()
     assert [copy['content'] for copy in seen] == ['a copy']
+
+
+def test_a_new_copy_gets_its_embedding_without_waiting_for_ollama(app, orchestrator, monkeypatch):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    def embed(text):
+        if text == 'scrubbed meanwhile':
+            ClipboardEvent.query.filter_by(raw_content=text).update({'raw_content': SENSITIVE_PLACEHOLDER})
+            db.session.commit()
+        return [1.0, 0.0]
+
+    monkeypatch.setattr(orchestrator.llm_processor, 'generate_embedding', embed)
+    monkeypatch.setattr(orchestrator, '_analyse', lambda text: pytest.fail('waits for Ollama'))
+    for text in ('a new copy', 'password=hunter2', 'scrubbed meanwhile'):
+        orchestrator._process_text_event(text)
+    orchestrator.embedding_queue.put(None)
+    orchestrator._embedding_loop()
+
+    with app.app_context():
+        copies = ClipboardEvent.query.order_by(ClipboardEvent.id.desc()).limit(3).all()
+        assert [copy.embedding for copy in copies] == [None, None, [1.0, 0.0]]
+        for copy in copies:
+            db.session.delete(copy)
+        db.session.commit()
+
+
+def test_a_copy_from_before_the_start_stays_out_when_its_program_hangs_at_the_start(monkeypatch):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    seen = []
+    watcher = ClipboardWatcher(on_change_callback=lambda copy: seen.append(copy['content']))
+    watcher.platform = 'xclip'
+    copy = [None]
+
+    def xclip(command, **kwargs):
+        if copy[0] is None:
+            raise subprocess.TimeoutExpired(command, 2)
+        return subprocess.CompletedProcess(command, 0, 'UTF8_STRING' if 'TARGETS' in command else copy[0], '')
+
+    monkeypatch.setattr(subprocess, 'run', xclip)
+    monkeypatch.setattr(watcher, '_watch_loop', lambda: None)
+    watcher.start()
+    for copy[0] in (None, 'copied in a pause', 'copied in a pause', 'a new copy'):
+        watcher._check_clipboard()
+    watcher.stop()
+    assert seen == ['a new copy']

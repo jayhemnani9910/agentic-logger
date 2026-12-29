@@ -81,7 +81,8 @@ def _clipboard_item(e):
         'id': e.id,
         'timestamp': utc_iso(e.timestamp),
         'title': f"{e.content_type}: {e.source_app or 'Unknown'}",
-        'summary': e.processed_summary or (e.raw_content or '')[:100],
+        # The words themselves: many copies have much the same summary
+        'summary': (e.raw_content or '')[:100] or e.processed_summary,
         'text': (e.raw_content or '')[:1000],
         'app': e.source_app,
         'tags': e.tags.split(',') if e.tags else [],
@@ -365,7 +366,8 @@ def register_extended_routes(app):
             
             # Search filter
             if search_cmd:
-                query = query.filter(CommandEvent.command.ilike(f'%{_escape_like(search_cmd)}%'))
+                pattern = f'%{_escape_like(search_cmd)}%'
+                query = query.filter(CommandEvent.command.ilike(pattern) | CommandEvent.working_directory.ilike(pattern))
             
             # Exit code filter
             if exit_code is not None:

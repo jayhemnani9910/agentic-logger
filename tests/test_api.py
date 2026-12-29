@@ -1074,3 +1074,20 @@ def test_a_text_copied_often_counts_once_in_the_search_by_meaning(app, client, m
         for copy in copies:
             db.session.delete(copy)
         db.session.commit()
+
+
+def test_exact_search_shows_the_copied_text_and_the_command_filter_knows_the_folder(app, client):
+    from extensions import db
+    from models_extended import ClipboardEvent, CommandEvent
+
+    with app.app_context():
+        rows = [ClipboardEvent(content_type='text', raw_content='030 5551234 zqelektro', processed_summary='A phone number'),
+                CommandEvent(command='ls', working_directory='/home/u/zqvideos')]
+        db.session.add_all(rows)
+        db.session.commit()
+        found = client.post('/api/search', json={'query': 'zqelektro'}).get_json()['data']
+        assert [item['summary'] for item in found] == ['030 5551234 zqelektro']
+        assert client.get('/api/commands?search=zqvideos').get_json()['pagination']['total'] == 1
+        for row in rows:
+            db.session.delete(row)
+        db.session.commit()
