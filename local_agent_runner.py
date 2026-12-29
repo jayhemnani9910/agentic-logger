@@ -8,6 +8,7 @@ Usage:
 
 import fcntl
 import os
+import re
 import signal
 import sys
 import time
@@ -46,7 +47,7 @@ def database_url() -> str:
         password = os.getenv('POSTGRES_PASSWORD') or 'postgres'
         return f'postgresql://postgres:{quote(password, safe="")}@localhost:5432/agentic_logger'
     # Older setup.sh wrote the container's host name, which only resolves inside Docker
-    return url.replace('@postgres:', '@localhost:')
+    return re.sub(r'@postgres(?=[:/])', '@localhost', url)
 
 
 def create_db_app(postgres_url: str) -> Flask:
@@ -66,10 +67,15 @@ def create_db_app(postgres_url: str) -> Flask:
 
 def scrub_saved_events(app: Flask, apply: bool):
     """Print which saved events hold credentials, and replace them when apply is set"""
+    from images import remove_deleted_images
     from scrub import scrub
 
     with app.app_context():
-        found = scrub(apply=apply)
+        found = scrub(apply=apply, remove_images=False)
+        # A running capture does this itself within a minute, and knows which image it is saving right now
+        if apply and (lock := take_capture_lock()):
+            remove_deleted_images()
+            lock.close()
     for kind, ids in found.items():
         print(f"{kind}: {len(ids)} event(s) with credentials {ids[:20]}{' ...' if len(ids) > 20 else ''}")
     if apply:

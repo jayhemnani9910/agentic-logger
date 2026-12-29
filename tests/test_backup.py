@@ -60,6 +60,8 @@ def test_restore_leaves_other_pictures_alone(backup, tmp_path):
     ('postgresql://me:p@db.example:5432/history', False),
     ('postgresql://postgres:postgres@localhost:5432/other', False),
     ('postgresql://postgres:p%40@localhost:5432/agentic_logger', True),
+    ('postgresql://postgres:postgres@127.0.0.1/agentic_logger', True),
+    ('postgresql://postgres:postgres@localhost:5433/agentic_logger', False),
     ('', True),
 ])
 def test_backup_refuses_when_capture_writes_elsewhere(backup, tmp_path, url, saved):
@@ -67,5 +69,5 @@ def test_backup_refuses_when_capture_writes_elsewhere(backup, tmp_path, url, sav
     assert (done.returncode == 0) is saved and (tmp_path / 'saved.tar.gz').exists() is saved
     if not saved:
         assert 'POSTGRES_URL' in done.stdout and url not in done.stdout
-    (tmp_path / '.env').write_text(f'# made up\nPOSTGRES_URL="{url}"\n')
+    (tmp_path / '.env').write_text(f'# made up\r\nPOSTGRES_URL="{url}"  # mine\r\n', newline='')
     assert (backup(0, 'again.tar.gz').returncode == 0) is saved

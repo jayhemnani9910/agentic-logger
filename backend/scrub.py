@@ -79,8 +79,9 @@ def _in_steps(model, apply: bool, step: int = 500):
         db.session.commit() if apply else db.session.rollback()
 
 
-def scrub(apply: bool = False) -> dict:
-    """Find saved events holding credentials; replace them only when apply is True. Needs an app context."""
+def scrub(apply: bool = False, remove_images: bool = True) -> dict:
+    """Find saved events holding credentials; replace them only when apply is True. Needs an app context.
+    Their images are queued; remove_images is for when no capture runs that might be saving the same image."""
     found = {'clipboard': [], 'activity': [], 'commands': []}
 
     # Without autoflush a dry run writes, and so locks, nothing
@@ -111,5 +112,6 @@ def scrub(apply: bool = False) -> dict:
         db.or_(ClipboardEvent.processed_summary.isnot(None), ClipboardEvent.tags.isnot(None))).update(
         {'processed_summary': None, 'tags': None, 'embedding': db.null()}, synchronize_session=False)
     db.session.commit()
-    remove_deleted_images()
+    if remove_images:
+        remove_deleted_images()
     return found

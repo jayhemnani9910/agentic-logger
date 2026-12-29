@@ -107,3 +107,27 @@ def test_capture_does_not_start_beside_one_from_before_an_update(tmp_path):
         old.kill()
         old.wait()
     assert done.returncode == 75 and 'running already' in done.stdout and 'kill ' in done.stdout
+
+
+def test_container_host_name_without_a_port(monkeypatch):
+    monkeypatch.setenv('POSTGRES_URL', 'postgresql://postgres:pw@postgres/agentic_logger')
+    assert database_url() == 'postgresql://postgres:pw@localhost/agentic_logger'
+
+
+def test_scrub_leaves_the_images_to_a_running_capture(app, monkeypatch, tmp_path):
+    from extensions import db
+    from models_extended import DeletedImage
+
+    monkeypatch.setenv('HOME', str(tmp_path))
+    with app.app_context():
+        db.session.add(DeletedImage(path='/x/made-up.png'))
+        db.session.commit()
+    capture = local_agent_runner.take_capture_lock()
+    left = []
+    for running in (True, False):
+        if not running:
+            capture.close()
+        local_agent_runner.scrub_saved_events(app, apply=True)
+        with app.app_context():
+            left.append(DeletedImage.query.filter_by(path='/x/made-up.png').count())
+    assert left == [1, 0] and local_agent_runner.take_capture_lock()

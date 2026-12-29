@@ -1322,3 +1322,34 @@ def test_capture_sh_writes_down_each_pause(tmp_path):
         assert not (folder / 'paused').exists()
     pauses = [line.split() for line in (folder / 'paused-times').read_text().splitlines()]
     assert [began for began, _ in pauses] == ['1000', '1000'] and all(abs(int(e) - time.time()) < 60 for _, e in pauses)
+
+
+@pytest.mark.parametrize('meanwhile, ends', [('pause', False), ('resume', True)])
+def test_a_resume_that_waits_gives_way_to_what_comes_after(tmp_path, meanwhile, ends):
+    import subprocess
+    # The wait lasts until the test allows it to end
+    (tmp_path / 'sleep').write_text('#!/bin/sh\nwhile [ ! -e $HOME/go ]; do /bin/sleep 0.05; done\n')
+    (tmp_path / 'sleep').chmod(0o755)
+    folder = tmp_path / '.local/share/agentic_logger'
+
+    def capture(command):
+        return subprocess.Popen(['bash', os.path.join(os.path.dirname(os.path.dirname(__file__)), 'capture.sh'), command],
+                                env={'HOME': str(tmp_path), 'PATH': f"{tmp_path}:{os.environ['PATH']}"},
+                                stdout=subprocess.PIPE, text=True)
+
+    capture('pause').communicate(timeout=30)
+    first = capture('resume')
+    first.stdout.readline()
+    second = capture(meanwhile)
+    second.stdout.readline()
+    (tmp_path / 'go').touch()
+    assert 'Left to' in first.communicate(timeout=30)[0]
+    second.communicate(timeout=30)
+    assert (folder / 'paused').exists() is not ends
+    if ends:
+        assert len((folder / 'paused-times').read_text().split()) == 2
+
+
+def test_a_broken_line_does_not_hide_the_other_pauses(orchestrator, tmp_path):
+    (tmp_path / 'paused-times').write_text(' 2000\n1000 1010\nx y\n')
+    assert orchestrator.past_pauses() == [(1000, 1011)]

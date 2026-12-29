@@ -9,14 +9,17 @@ case "$1" in
     pause)
         mkdir -p "$(dirname "$PAUSE_FILE")"
         [ -e "$PAUSE_FILE" ] || touch "$PAUSE_FILE"  # Its time is when the pause began
+        rm -f "$PAUSE_FILE-resuming"  # A resume still waiting must not end this pause
         echo "Capture paused"; exit 0 ;;
     # Wait one check of every watcher first, so whatever was copied while paused is seen as paused
     resume)
         [ -e "$PAUSE_FILE" ] || { echo "Capture is not paused"; exit 0; }
+        echo $$ > "$PAUSE_FILE-resuming"
         echo "Resuming in 6 seconds..."; sleep 6
+        [ "$(cat "$PAUSE_FILE-resuming" 2> /dev/null)" = $$ ] || { echo "Left to the pause or resume that came after"; exit 0; }
         # When each pause began and ended, for what capture only gets to see later, such as a long command
         echo "$(stat -c %Y "$PAUSE_FILE") $(date +%s)" >> "$PAUSE_FILE-times"
-        rm "$PAUSE_FILE"; echo "Capture resumed"; exit 0 ;;
+        rm "$PAUSE_FILE" "$PAUSE_FILE-resuming"; echo "Capture resumed"; exit 0 ;;
     # Start capture with the desktop session, through a systemd user service
     autostart)
         SERVICE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/agentic-logger.service"

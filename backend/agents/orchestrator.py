@@ -156,8 +156,9 @@ class EventOrchestrator:
         """When each pause began and ended, as ./capture.sh resume wrote them down in whole seconds"""
         try:
             with open(f'{PAUSE_FILE}-times') as f:
-                pauses = [(int(began), int(ended)) for began, ended in map(str.split, f)]
-        except (OSError, ValueError):
+                pauses = [(int(times[0]), int(times[1])) for line in f
+                          if len(times := line.split()) == 2 and all(map(str.isdecimal, times))]
+        except OSError:
             return []
         # An end still to come means the clock was set back; going by it would drop everything until then
         return [(began, ended + 1) for began, ended in pauses if ended <= time.time()]
