@@ -7,7 +7,7 @@ COPY . .
 ARG REACT_APP_API_URL=http://localhost:8000
 RUN npm run build
 
-FROM busybox:1.37
+FROM nginx:1.30-alpine
+COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/build /www
-USER nobody
-CMD ["httpd", "-f", "-p", "3000", "-h", "/www"]
+USER nginx
