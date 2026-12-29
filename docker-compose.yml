@@ -9,9 +9,6 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
-    # On Fedora and others SELinux would keep the container from reading the folders of this repo
-    security_opt:
-      - label=disable
     networks:
       - agentic-network
 
