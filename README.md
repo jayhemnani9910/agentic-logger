@@ -60,7 +60,7 @@ Everything else works without it. Copies saved while Ollama was off get their su
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
 | Shell commands | New lines in your bash or zsh history | Nothing extra |
 
-Shell history does not record exit codes, folders or durations. To save those too, load the optional hook at the end of `~/.bashrc` (bash 5 or newer) or `~/.zshrc`, and open a new terminal:
+Shell history does not record exit codes, folders or durations. To save those too, load the optional hook at the end of `~/.bashrc` (bash 5 or newer) or `~/.zshrc`, and open your terminals anew. While one terminal uses the hook, commands from others of the same shell without it are not saved:
 
 ```bash
 source /path/to/agentic-logger/shell-hook.sh
@@ -105,7 +105,7 @@ Open any event and choose **Around this moment** to see what you copied, looked 
 
 - Nothing leaves your machine, unless you let an agent search it (see [docs/mcp.md](docs/mcp.md)). Summaries use your local Ollama, and embeddings run locally after a one-time model download.
 - Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password is **not** caught by it. Copies that a password manager marks as secret (KeePassXC, Bitwarden and others do) are skipped on Linux.
-- Nothing is saved from windows with a word from `EXCLUDE_WINDOWS` in their title or app name, nor from private browser windows that say so in their title, as in Firefox and Edge. Chrome may not say so: pause capture first. This goes by the active window, so it needs window tracking to work on your desktop.
+- Nothing is saved from windows with a word from `EXCLUDE_WINDOWS` in their title or app name, nor from private browser windows that say so in their title, as in Firefox and Edge. Chrome may not say so: pause capture first. This goes by the active window, so it needs window tracking to work on your desktop. The window is checked every 5 seconds, so copies made in the few seconds after leaving such a window are skipped too, but one made while you only open it for a moment may be saved: pause capture for that.
 - Delete any event from its detail view. Its image file is removed by the capture process within a minute.
 - After the filter learns a new pattern, `./scrub.sh` lists saved events it would now catch, and `./scrub.sh --apply` replaces them, with their summaries, embeddings and images.
 - All ports are published on `127.0.0.1` only, and the API answers only to `localhost` and `127.0.0.1`, so a web page cannot reach it through DNS rebinding. The API has no login, so do not expose it to a network.

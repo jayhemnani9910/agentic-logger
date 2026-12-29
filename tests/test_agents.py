@@ -835,9 +835,27 @@ def test_nothing_is_saved_from_excluded_windows(app, orchestrator, monkeypatch):
     monkeypatch.setattr(orchestrator.ocr_agent, 'process_clipboard_image', lambda image: pytest.fail('image was read'))
     orchestrator._on_clipboard_event({'type': 'image', 'content': b'png'})
     orchestrator._on_activity_event(window)
+    # Copied there, but already in the next window when the clipboard is checked
+    watcher = orchestrator.activity_watcher
+    monkeypatch.setattr(watcher, '_get_active_window', lambda: window)
+    watcher.on_change_callback = None
+    watcher._check_activity()
+    editor = {'window_title': 'notes', 'application': 'editor', 'url': None, 'timestamp': datetime.utcnow()}
+    monkeypatch.setattr(watcher, 'get_current', lambda: editor)
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'from a private window'})
+    # Also when the window was checked again in between
+    monkeypatch.setattr(watcher, '_get_active_window', lambda: editor)
+    watcher._check_activity()
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'from a private window'})
+    # Some seconds later copies count again
+    watcher._seen = [(seen_at - 8, seen) for seen_at, seen in watcher._seen]
+    watcher._check_activity()
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'from the editor after it'})
 
     with app.app_context():
         assert not ClipboardEvent.query.filter_by(raw_content='from a private window').count()
+        assert ClipboardEvent.query.filter_by(raw_content='from the editor after it').delete() == 1
+        ClipboardEvent.query.session.commit()
         assert not ActivityEvent.query.filter(ActivityEvent.window_title.like('Bank%')).count()
 
 

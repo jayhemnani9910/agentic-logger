@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 
@@ -94,3 +95,15 @@ def test_a_wrong_retention_names_the_setting():
     done = subprocess.run([sys.executable, '-c', 'import agents.orchestrator'], cwd=os.path.join(root, 'backend'),
                           env={**os.environ, 'RETENTION_DAYS': '30 days'}, capture_output=True, text=True)
     assert done.returncode == 1 and 'RETENTION_DAYS in .env' in done.stderr and 'Traceback' not in done.stderr
+
+
+def test_capture_does_not_start_beside_one_from_before_an_update(tmp_path):
+    shutil.copy(os.path.join(os.path.dirname(__file__), '..', 'capture.sh'), tmp_path)
+    (tmp_path / 'local_agent_runner.py').write_text('import time; time.sleep(30)')  # Knows no lock
+    old = subprocess.Popen([sys.executable, 'local_agent_runner.py'], cwd=tmp_path)
+    try:
+        done = subprocess.run(['bash', 'capture.sh'], cwd=tmp_path, capture_output=True, text=True, timeout=20)
+    finally:
+        old.kill()
+        old.wait()
+    assert done.returncode == 75 and 'running already' in done.stdout and 'kill ' in done.stdout

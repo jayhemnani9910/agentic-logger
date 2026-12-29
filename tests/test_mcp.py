@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from time import tzset
 
 import pytest
 
@@ -147,3 +148,17 @@ def test_mcp_history_around_fills_the_places_asked_for(app, client, monkeypatch)
     assert asked[5, 0] == [f'around {i}' for i in range(15, 20)]
     assert asked[1, 0] == ['around 19']
     assert asked[6, 50] == [f'around {i}' for i in range(7, 13)]
+
+
+def test_mcp_takes_a_time_without_a_zone_as_local(monkeypatch):
+    asked = []
+    monkeypatch.setattr(mcp_server, 'call_api', lambda path, **params: asked.append(params['at']) or {'data': []})
+    monkeypatch.setattr(mcp_server, 'log_call', lambda *a: None)
+    monkeypatch.setenv('TZ', 'Asia/Kolkata')
+    tzset()
+    try:
+        mcp_server.history_around(datetime.now().replace(microsecond=0, tzinfo=None).isoformat())
+    finally:
+        monkeypatch.undo()
+        tzset()
+    assert abs(datetime.now(timezone.utc) - datetime.fromisoformat(asked[0])) < timedelta(seconds=30)

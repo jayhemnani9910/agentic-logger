@@ -122,13 +122,14 @@ def search_history(query: str, days: int = 7, limit: int = 10, by_meaning: bool 
 
 def history_around(time: str, minutes: int = 10, limit: int = 20) -> dict[str, Any]:
     """What happened just before and after a moment, oldest first. time is ISO 8601, such as the time of an event
-    from search_history. For the latest events use the current time. minutes is 60 at most."""
+    from search_history. For the latest events use the current time. A time without Z or an offset is local time.
+    minutes is 60 at most."""
     minutes, limit = between(minutes, 1, 60), between(limit, 1, MAX_ITEMS)
     try:
         at = datetime.fromisoformat(time)
     except ValueError:
         raise RuntimeError('time must look like 2026-01-31T10:00:00Z') from None
-    at = at.replace(tzinfo=at.tzinfo or timezone.utc)
+    at = at if at.tzinfo else at.astimezone()
     if (datetime.now(timezone.utc) - at).days >= MAX_DAYS:
         raise RuntimeError(f'Only the last {MAX_DAYS} days can be read')
     found = call_api('/api/timeline', at=at.isoformat(), minutes=minutes, limit=limit,

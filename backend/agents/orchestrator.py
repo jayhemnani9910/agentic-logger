@@ -163,7 +163,8 @@ class EventOrchestrator:
     def _process_text_event(self, content: str):
         """Process text clipboard event"""
         window = self.activity_watcher.get_current()
-        if is_excluded(window):
+        # Many people copy and switch away before the clipboard is checked
+        if any(map(is_excluded, [window, *self.activity_watcher.recently_seen()])):
             return
         content = filter_sensitive_content(content)
         activity = filter_window(window)
@@ -181,7 +182,8 @@ class EventOrchestrator:
     def _process_image_event(self, image_data: bytes):
         """Process image clipboard event"""
         window = self.activity_watcher.get_current()
-        if is_excluded(window):
+        # Many people copy and switch away before the clipboard is checked
+        if any(map(is_excluded, [window, *self.activity_watcher.recently_seen()])):
             return
         activity = filter_window(window)
         # The file is stored before its event is saved; a cleanup in between would take it for unused

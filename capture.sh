@@ -49,6 +49,12 @@ UNIT
     *) echo "Usage: ./capture.sh [pause | resume | autostart on|off]"; exit 1 ;;
 esac
 
+# Two would save everything twice, and one from before an update does not know about the other
+if OTHER=$(pgrep -u "$(id -u)" -f 'python[^ ]* (-u )?local_agent_runner\.py$' | head -1) && [ -n "$OTHER" ]; then
+    echo "Capture is running already. To start it anew, for example after an update, stop it first: kill $OTHER"
+    exit 75
+fi
+
 # First run, or requirements changed since the last install
 if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed ]; then
     echo "Installing capture dependencies (a few minutes the first time)..."

@@ -28,6 +28,7 @@ class ActivityWatcher:
         self.thread = None
         self.last_window = None
         self.last_app = None
+        self._seen: list[tuple[float, Optional[Dict[str, Any]]]] = []  # Windows of the last checks, with the time
     
     @staticmethod
     def _call_window_calls(method: str, *args: str) -> Optional[str]:
@@ -123,6 +124,7 @@ class ActivityWatcher:
     def _check_activity(self):
         """Check if active window changed"""
         window_info = self._get_active_window()
+        self._seen = [*self._seen[-2:], (time.monotonic(), window_info)]
         
         if not window_info:
             return
@@ -138,6 +140,11 @@ class ActivityWatcher:
             self.last_window = current_window
             self.last_app = current_app
     
+    def recently_seen(self) -> list:
+        """The windows seen in the time of one check and a little more"""
+        since = time.monotonic() - self.check_interval - 2
+        return [window for seen_at, window in self._seen if seen_at > since]
+
     def _watch_loop(self):
         """Main watch loop"""
         while self.running:
