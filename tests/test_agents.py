@@ -2140,8 +2140,10 @@ def test_a_password_stays_unsaved_when_its_manager_closes(monkeypatch):
     watcher = ClipboardWatcher(on_change_callback=lambda data: saved.append(data['content']))
     watcher.platform = 'xclip'
     monkeypatch.setattr(subprocess, 'run', fake_run)
-    # GNOME keeps the text when the program closes, but only the text
+    # GNOME keeps the text when the program closes, but only the text; a clipboard manager can bring back any
     for text, formats in [('before', 'UTF8_STRING'), ('hunter2', 'UTF8_STRING\nx-kde-passwordManagerHint'),
+                          ('hunter3', 'UTF8_STRING\nx-kde-passwordManagerHint'), ('', 'x-kde-passwordManagerHint'),
+                          ('hunter3', 'UTF8_STRING'),
                           ('hunter2', 'UTF8_STRING'), ('after', 'UTF8_STRING'), ('hunter2', 'UTF8_STRING')]:
         copy.update(text=text, formats=formats)
         watcher._check_clipboard()
@@ -2174,3 +2176,35 @@ def test_a_silent_window_extension_is_reported_once(monkeypatch, capsys):
         said.append(capsys.readouterr().out)
     assert [bool(line) for line in said] == [False, True, False, True]
     assert 'does not answer' in said[1] and 'windows are tracked' in said[3]
+
+
+@pytest.mark.parametrize('text', [
+    'The yoga class starts on Monday', 'We import tea from Assam', 'First class tickets to Rome', 'class of 1998',
+    'It has a function (see page 3)', 'The function of the liver', 'by def the best', 'Class Monday: bring a mat'])
+def test_plain_sentences_are_not_code(text):
+    from agents.clipboard_watcher import ClipboardEventExtractor
+
+    assert ClipboardEventExtractor.get_content_type(text) == 'text'
+
+
+@pytest.mark.parametrize('text', [
+    'def add(a, b):', '    async def read(self) -> str:', 'def name', 'x = 1\nclass Shop(Base):', 'public final class Main {',
+    'export default class App extends Component {', 'class Main\n{', 'import numpy as np', 'import os, sys  # both',
+    'import java.util.List;', 'import java.util.*;', 'from os import path', "import React, { useState } from 'react';",
+    "import { a } from 'b'", 'import (\n  "fmt"\n)', '>>> import os', '+def add(a):', 'items.map(function (item) {',
+    'function greet {', 'function* ids() {', 'CREATE OR REPLACE FUNCTION add(a int)', '<?php echo 1;'])
+def test_code_is_seen_as_code(text):
+    from agents.clipboard_watcher import ClipboardEventExtractor
+
+    assert ClipboardEventExtractor.get_content_type(text) == 'code'
+
+
+def test_big_texts_are_checked_for_code_quickly():
+    import time
+    from agents.clipboard_watcher import ClipboardEventExtractor
+
+    began = time.monotonic()
+    for part in ('function (', 'import a, ', '   ', '\n', 'class ', 'export ', 'import a from ', 'function ', 'a.b,'):
+        ClipboardEventExtractor.is_code(part * (1_000_000 // len(part)))
+        ClipboardEventExtractor.is_code('import ' + part * (1_000_000 // len(part)))
+    assert time.monotonic() - began < 10

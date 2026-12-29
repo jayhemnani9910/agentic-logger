@@ -5,6 +5,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import subprocess
@@ -175,7 +176,8 @@ class ActivityWatcher:
             if os.environ.get('XDG_SESSION_TYPE') == 'wayland':
                 print("Warning: window tracking on Wayland works on GNOME only. No window data will be saved.")
             else:
-                print("Warning: cannot read the active window (is xdotool installed?). No window data will be saved.")
+                print("No active window found yet." if shutil.which('xdotool') else
+                      "Warning: xdotool is not installed. No window data will be saved.")
 
         self.running = True
         self._stop_event.clear()

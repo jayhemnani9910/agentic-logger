@@ -5,6 +5,7 @@ Monitors clipboard for copy/paste events with event-driven architecture
 import importlib.util
 import json
 import os
+import re
 import select
 import shutil
 import sys
@@ -33,6 +34,19 @@ MAX_SAVE_TRIES = 60
 # KeePassXC, Bitwarden and others add this to copies of passwords so clipboard history skips them
 PASSWORD_HINT = 'x-kde-passwordManagerHint'
 
+# Lines as in code: words like class, import and function are common in plain sentences too
+CODE = re.compile(r'''
+    ^[-+>\ \t]*(?:
+        (?:(?:async|private|override|static)\ )*def\ [\w.?!]+\ ?(?:[(:=\[;]|$)
+      | (?:(?:export|default|public|private|protected|internal|abstract|final|static|sealed|data|open|case)\ )*
+        class\ \w+\ ?(?:[:({<;]|extends\ |implements\ |$)
+      | import\ (?:static\ |type\ )?(?:[{*"'(]|\w[\w.]*(?:\ as\ \w+)?(?:,\ ?\w[\w.]*(?:\ as\ \w+)?)*[*;]*\ *(?:$|\#|//)|\w+(?:,\ \S.*)?\ from\ ["'])
+      | from\ [\w.]+\ import\ )
+  | \bfunction(?:\(|\*?\ [\w$]+\(|\*?\ ?[\w$-]*\ ?(?:\([^)]{0,300}\)\s{0,9})?\{)
+  | (?i:\bcreate\ (?:or\ replace\ )?function\ |<\?php|<%|<script)
+''', re.MULTILINE | re.VERBOSE)
+
+
 class ClipboardWatcher:
     """Watch system clipboard for changes using event-driven X11 monitoring"""
     
@@ -47,7 +61,7 @@ class ClipboardWatcher:
         self.last_clipboard_content = ""
         self.last_hash = ""
         self.failed_hash = ""
-        self.secret_hash = ""  # Of the copy marked last by a password manager
+        self.secret_hashes: set[str] = set()  # Of the copies marked by a password manager
         self.failures = 0
         # When the copy handled last was made, where the desktop tells
         self.seen_stamp = b''
@@ -152,11 +166,11 @@ class ClipboardWatcher:
             if targets is None:
                 return None
             if PASSWORD_HINT in targets:
-                # GNOME keeps the text without the hint when the password manager closes. Elsewhere it is not read:
+                # GNOME and clipboard managers offer the text again without the hint. On KDE and sway it is not read:
                 # some offer it for one paste only
                 secret = self._read_clipboard(targets) if self.platform == 'xclip' else None
                 if secret:
-                    self.secret_hash = self._hash(secret['content'])
+                    self.secret_hashes.add(self._hash(secret['content']))
                 return None
             # The program that offers a picture may have to pack it anew each time it is read
             copied_at = self._copied_at(targets)
@@ -166,7 +180,7 @@ class ClipboardWatcher:
             # Something else was copied in between, maybe a password. The next check gets it
             if content and self._list_targets() != targets:
                 return None
-            if content and self._hash(content['content']) == self.secret_hash:
+            if content and self._hash(content['content']) in self.secret_hashes:
                 return None
             return {**content, 'stamp': copied_at} if content else None
         except Exception as e:
@@ -303,9 +317,7 @@ class ClipboardEventExtractor:
 
     @staticmethod
     def is_code(content: str) -> bool:
-        return not ClipboardEventExtractor.is_json(content) and any(
-            keyword in content.lower()
-            for keyword in ('def ', 'class ', 'import ', 'function ', 'function(', '<?php', '<%', '<script'))
+        return bool(CODE.search(content)) and not ClipboardEventExtractor.is_json(content)
 
     @staticmethod
     def is_json(content: str) -> bool:
