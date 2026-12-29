@@ -183,3 +183,14 @@ def test_mcp_takes_a_time_without_a_zone_as_local(monkeypatch):
         monkeypatch.undo()
         tzset()
     assert abs(datetime.now(timezone.utc) - datetime.fromisoformat(asked[0])) < timedelta(seconds=30)
+
+
+def test_mcp_history_around_keeps_what_is_nearest_when_it_does_not_fit(app, monkeypatch):
+    when = datetime.utcnow()
+    items = [{'type': 'command', 'timestamp': (when + timedelta(seconds=i)).isoformat() + 'Z', 'folder': None,
+              'text': f'n{i:02} ' + 'नमस्ते ' * 70, 'exit_code': 0} for i in range(-19, 1)]
+    monkeypatch.setattr(mcp_server, 'call_api', lambda *args, **kwargs: {'data': items})
+    monkeypatch.setattr(mcp_server, 'log_call', lambda *args: None)
+
+    kept = [event['text'][:3] for event in mcp_server.history_around(when.isoformat() + 'Z')['events']]
+    assert 10 < len(kept) < 20 and kept == [item['text'][:3] for item in items][-len(kept):]

@@ -878,3 +878,33 @@ def test_api_batch_goes_on_when_a_copy_is_deleted_meanwhile(app, monkeypatch):
             assert (copy.processed_summary, copy.tags) == ('sum', 'from,capture')
             db.session.delete(copy)
         db.session.commit()
+
+
+def test_commands_of_the_same_second_keep_their_order(app, client):
+    from datetime import datetime, timedelta
+    from extensions import db
+    from models_extended import CommandEvent
+
+    second = datetime.utcnow().replace(microsecond=0) - timedelta(minutes=5)
+    # Saved in this order; the update moves the row, as an analysis would, so the table no longer has it
+    with app.app_context():
+        for step in range(6):
+            db.session.add(CommandEvent(command=f'sametime {step}', timestamp=second))
+            db.session.commit()
+        CommandEvent.query.filter_by(command='sametime 1').update({'exit_code': 0})
+        db.session.commit()
+    steps = [f'sametime {step}' for step in range(6)]
+
+    def around(at, **more):
+        asked = {'at': at.isoformat() + 'Z', 'minutes': 1, 'types': 'commands', **more}
+        return [item['text'] for item in client.get('/api/timeline', query_string=asked).get_json()['data']]
+
+    try:
+        assert around(second) == around(second + timedelta(seconds=9)) == steps
+        assert around(second, limit=2) == steps[:2] and around(second + timedelta(seconds=9), limit=2) == steps[-2:]
+        found = client.post('/api/search', json={'query': 'sametime', 'limit': 4}).get_json()['data']
+        assert [item['text'] for item in found] == steps[:1:-1]
+    finally:
+        with app.app_context():
+            CommandEvent.query.filter(CommandEvent.command.like('sametime%')).delete(synchronize_session=False)
+            db.session.commit()

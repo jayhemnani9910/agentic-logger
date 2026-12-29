@@ -1221,3 +1221,38 @@ def test_a_long_cleanup_does_not_hold_up_the_status(orchestrator, monkeypatch):
         orchestrator._stop_event.set()
         release.set()
         orchestrator.analysis_queue.put(None)
+
+
+def test_a_copy_has_the_time_it_was_made_not_when_it_was_read(app, orchestrator, monkeypatch):
+    from datetime import datetime
+    from extensions import db
+    from models_extended import ClipboardEvent, OCRResult
+
+    monkeypatch.setattr(orchestrator.ocr_agent, 'process_clipboard_image',
+                        lambda image: {'success': True, 'extracted_text': 'timetest image', 'image_path': None})
+    copied_at = datetime(2026, 5, 4, 3, 2, 1)
+    orchestrator._on_clipboard_event({'type': 'image', 'content': b'png', 'timestamp': copied_at})
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'timetest text', 'timestamp': copied_at})
+    with app.app_context():
+        saved = ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('timetest%')).all()
+        assert [event.timestamp for event in saved] == [copied_at, copied_at]
+        for event in saved:
+            OCRResult.query.filter_by(clipboard_event_id=event.id).delete()
+            db.session.delete(event)
+        db.session.commit()
+
+
+def test_a_clock_set_back_after_a_pause_does_not_stop_saving(orchestrator, tmp_path):
+    now = time.time()
+    for name, ahead in (('from', 3600), ('until', 3700)):
+        (tmp_path / f'paused-{name}').touch()
+        os.utime(tmp_path / f'paused-{name}', (now + ahead, now + ahead))
+    assert orchestrator.last_pause() == (0, 0)
+    os.utime(tmp_path / 'paused-until', (now - 1, now - 1))
+    assert orchestrator.last_pause()[1] == pytest.approx(now - 1)
+
+
+def test_a_clock_set_back_during_a_command_gives_no_duration(hooked):
+    with open(os.path.join(hooked.hook_dir, 'bash.1.commands'), 'w') as f:
+        f.write('bash\x001767000000123\x00-19740000\x000\x00/tmp\x00make\x00')
+    assert [(c['command'], c['duration']) for c in hooked.read_new_commands()] == [('make', None)]

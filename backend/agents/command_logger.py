@@ -165,7 +165,8 @@ class CommandLogger:
                         'command': command.strip(),
                         'shell': shell,
                         'timestamp': _utc_from_epoch(start[:-3]),
-                        'duration': int(duration),
+                        # Below zero when the clock was set back meanwhile
+                        'duration': int(duration) if int(duration) >= 0 else None,
                         'exit_code': int(exit_code) if exit_code else None,
                         'cwd': cwd[:500],
                     })

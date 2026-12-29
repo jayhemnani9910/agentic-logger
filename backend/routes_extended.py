@@ -137,6 +137,11 @@ def _item_time(item):
     return datetime.fromisoformat(item['timestamp'].removesuffix('Z'))
 
 
+def _item_order(item):
+    """Commands pasted together have the same second, so the id decides"""
+    return _item_time(item), item['id']
+
+
 def register_extended_routes(app):
     """Register all extended routes."""
 
@@ -426,9 +431,9 @@ def register_extended_routes(app):
                 if kind.name in event_types:
                     results += [kind.item(e) for e in kind.model.query.filter(
                         _matches_all_words(kind.searched, query_text), kind.model.timestamp >= since
-                    ).order_by(kind.model.timestamp.desc()).limit(limit)]
+                    ).order_by(kind.model.timestamp.desc(), kind.model.id.desc()).limit(limit)]
 
-            results = sorted(results, key=_item_time, reverse=True)[:limit]
+            results = sorted(results, key=_item_order, reverse=True)[:limit]
             return jsonify({
                 'success': True,
                 'query': query_text,
@@ -457,14 +462,14 @@ def register_extended_routes(app):
             for kind in KINDS:
                 if types is not None and kind.name not in types.split(','):
                     continue
-                column = kind.model.timestamp
+                column, row = kind.model.timestamp, kind.model.id
                 # The nearest on each side, so a busy stretch before the moment cannot push out what came after
-                for side, order in (((column >= at - window) & (column < at), column.desc()),
-                                    ((column >= at) & (column <= at + window), column)):
-                    items += [kind.item(e) for e in kind.model.query.filter(side).order_by(order).limit(limit)]
+                for side, order in (((column >= at - window) & (column < at), (column.desc(), row.desc())),
+                                    ((column >= at) & (column <= at + window), (column, row))):
+                    items += [kind.item(e) for e in kind.model.query.filter(side).order_by(*order).limit(limit)]
             before = [item for item in items if _item_time(item) < at]
             after = [item for item in items if _item_time(item) >= at]
-            data = sorted(before, key=_item_time)[-limit:] + sorted(after, key=_item_time)[:limit]
+            data = sorted(before, key=_item_order)[-limit:] + sorted(after, key=_item_order)[:limit]
             return jsonify({'success': True, 'data': data}), 200
         except Exception as e:
             return jsonify({'success': False, 'error': str(e)}), 500

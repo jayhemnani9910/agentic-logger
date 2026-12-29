@@ -20,6 +20,7 @@ from agents.ocr_agent import OCRAgent, filter_sensitive_content, SENSITIVE_PLACE
 from agents.activity_watcher import ActivityWatcher
 from agents.command_logger import CommandLogger
 from agents.llm_processor import LLMProcessor
+from extensions import utc_iso
 from models_extended import ActivityEvent, CaptureStatus, ClipboardEvent, CommandEvent, DeletedImage, OCRResult
 
 
@@ -153,9 +154,11 @@ class EventOrchestrator:
     def last_pause() -> Tuple[float, float]:
         """When the last pause began and ended, as ./capture.sh resume left it"""
         try:
-            return os.path.getmtime(f'{PAUSE_FILE}-from'), os.path.getmtime(f'{PAUSE_FILE}-until')
+            began, ended = os.path.getmtime(f'{PAUSE_FILE}-from'), os.path.getmtime(f'{PAUSE_FILE}-until')
         except OSError:
             return 0, 0
+        # An end still to come means the clock was set back; going by it would drop everything until then
+        return (began, ended) if ended <= time.time() else (0, 0)
 
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
@@ -165,11 +168,11 @@ class EventOrchestrator:
         print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
 
         if clipboard_data['type'] == 'text':
-            self._process_text_event(clipboard_data['content'])
+            self._process_text_event(clipboard_data['content'], clipboard_data.get('timestamp'))
         elif clipboard_data['type'] == 'image':
-            self._process_image_event(clipboard_data['content'])
+            self._process_image_event(clipboard_data['content'], clipboard_data.get('timestamp'))
 
-    def _process_text_event(self, content: str):
+    def _process_text_event(self, content: str, copied_at: Optional[datetime] = None):
         """Process text clipboard event"""
         window = self.activity_watcher.get_current()
         # Many people copy and switch away before the clipboard is checked
@@ -180,6 +183,7 @@ class EventOrchestrator:
         # The placeholder starts with '[', which would read as JSON
         content_type = 'text' if content == SENSITIVE_PLACEHOLDER else ClipboardEventExtractor.get_content_type(content)
         event = self._clipboard_event(content, content_type, activity)
+        event.timestamp = copied_at or datetime.utcnow()
 
         with self.app.app_context():
             self.db.session.add(event)
@@ -188,7 +192,7 @@ class EventOrchestrator:
             self._emit('clipboard_text', event)
             self.analysis_queue.put(event.id)
 
-    def _process_image_event(self, image_data: bytes):
+    def _process_image_event(self, image_data: bytes, copied_at: Optional[datetime] = None):
         """Process image clipboard event"""
         window = self.activity_watcher.get_current()
         # Many people copy and switch away before the clipboard is checked
@@ -203,16 +207,19 @@ class EventOrchestrator:
                 return
             image_path = ocr_result.get('image_path')
             try:
-                self._save_image_event(ocr_result, activity)
+                self._save_image_event(ocr_result, activity, copied_at)
             except Exception:
                 if image_path:
                     self.unsaved_images.add(image_path)
                 raise
             self.unsaved_images.discard(image_path)
 
-    def _save_image_event(self, ocr_result: Dict[str, Any], activity: Optional[Dict[str, Any]]):
+    def _save_image_event(self, ocr_result: Dict[str, Any], activity: Optional[Dict[str, Any]],
+                          copied_at: Optional[datetime] = None):
         extracted_text = ocr_result.get('extracted_text', '')
         event = self._clipboard_event(extracted_text, 'image', activity, ocr_result.get('image_path'))
+        # Reading a big image takes seconds
+        event.timestamp = copied_at or datetime.utcnow()
 
         with self.app.app_context():
             self.db.session.add(event)
@@ -398,7 +405,7 @@ class EventOrchestrator:
                 application=activity_data['application'],
                 url=activity_data.get('url'),
                 event_metadata=json.dumps({
-                    'timestamp': activity_data['timestamp'].isoformat(),
+                    'timestamp': utc_iso(activity_data['timestamp']),
                 })
             )
             self.db.session.add(event)
@@ -425,7 +432,7 @@ class EventOrchestrator:
                 exit_code=command_data.get('exit_code'),
                 event_metadata=json.dumps({
                     'shell': command_data.get('shell'),
-                    'timestamp': command_data['timestamp'].isoformat(),
+                    'timestamp': utc_iso(command_data['timestamp']),
                     'duration': command_data.get('duration'),
                 })
             )
