@@ -6,6 +6,7 @@ from werkzeug.exceptions import HTTPException
 
 MAX_NUMBER = 2**31 - 1
 MAX_HOURS = 24 * 365 * 100
+MAX_WORDS = 100
 
 
 def whole(value, default: int, low: int = 0, high: int = MAX_NUMBER) -> int:
@@ -44,6 +45,13 @@ def texts(value) -> list:
     if value is not None and not isinstance(value, list):
         abort(400, 'Expected a list of texts')
     return [item for item in map(text, value or []) if item]
+
+
+def few_words(words: list) -> list:
+    """The words, or a 400: a whole document pasted into the search takes the database minutes and gigabytes"""
+    if len(words) > MAX_WORDS:
+        abort(400, f'Search for {MAX_WORDS} words at most')
+    return words
 
 
 def error_status(error: Exception) -> int:

@@ -4,7 +4,7 @@ API Routes and Endpoints
 from flask import Blueprint, request, jsonify
 from extensions import db, utc_iso
 from models import Event, AgentSession
-from request_args import MAX_HOURS, error_status, json_object, query_number, text as text_value, texts, whole
+from request_args import MAX_HOURS, error_status, few_words, json_object, query_number, text as text_value, texts, whole
 from datetime import datetime, timedelta
 from sqlalchemy import or_, text
 
@@ -221,7 +221,7 @@ def keyword_search():
         from models_extended import ClipboardEvent
         
         data = json_object()
-        keywords = texts(data.get('keywords'))
+        keywords = few_words(texts(data.get('keywords')))
         limit = whole(data.get('limit'), 50)
         
         if not keywords:

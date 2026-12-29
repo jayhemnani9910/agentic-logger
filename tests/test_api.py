@@ -944,3 +944,11 @@ def test_scrub_goes_on_when_an_event_is_deleted_meanwhile(app, monkeypatch):
         finally:
             ClipboardEvent.query.filter(ClipboardEvent.id.in_(ids)).delete(synchronize_session=False)
             db.session.commit()
+
+
+def test_a_document_pasted_into_the_search_is_refused(client):
+    words = [f'w{i}' for i in range(101)]
+    for path, body in (('/api/search', {'query': ' '.join(words)}), ('/api/search/keywords', {'keywords': words})):
+        refused = client.post(path, json=body)
+        assert refused.status_code == 400 and '100 words at most' in refused.get_json()['error']
+    assert client.post('/api/search', json={'query': ' '.join(words[:100])}).status_code == 200
