@@ -36,12 +36,21 @@ PASSWORD_HINT = 'x-kde-passwordManagerHint'
 
 # Lines as in code: words like class, import and function are common in plain sentences too
 CODE = re.compile(r'''
-    ^[-+>\ \t]*(?:
-        (?:(?:async|private|override|static)\ )*def\ [\w.?!]+\ ?(?:[(:=\[;]|$)
+    ^[-+>\ \t]{0,80}(?:
+        (?:(?:async|private|override|static)\ )*def\ [\w.?!]+\ ?(?:[(:=\[;]|\r?$)
       | (?:(?:export|default|public|private|protected|internal|abstract|final|static|sealed|data|open|case)\ )*
-        class\ \w+\ ?(?:[:({<;]|extends\ |implements\ |$)
-      | import\ (?:static\ |type\ )?(?:[{*"'(]|\w[\w.]*(?:\ as\ \w+)?(?:,\ ?\w[\w.]*(?:\ as\ \w+)?)*[*;]*\ *(?:$|\#|//)|\w+(?:,\ \S.*)?\ from\ ["'])
-      | from\ [\w.]+\ import\ )
+        class\ \w+\ ?(?:[:({<;]|extends\ |implements\ |\r?$)
+      | import\ (?:static\ |type\ )?(?:[{*"'(]|\w[\w.]*(?:\ as\ \w+)?(?:,\ ?\w[\w.]*(?:\ as\ \w+)?)*[*;]*\ *(?:\r?$|\#|//)|\w+(?:,\ \S.*)?\ from\ ["'])
+      | from\ [\w.]+\ import\ 
+      | for\ [\w,\ ]{1,60}\ in\ .{0,200}[\])]:
+      | (?:const|let|var)\ (?:mut\ )?(?:[{\[][^=\n]{0,200}|[\w$]+(?::[^=\n]{0,80})?)\ ?=
+      | (?:pub\ )?fn\ \w+[(<]
+      | func\ (?:\([^)\n]{0,80}\)\ )?\w+\(
+      | \#include\ ?[<"]
+      | \#!/
+      | <(?:!DOCTYPE\ |/[a-zA-Z][\w-]*>|[a-zA-Z][\w-]*(?:\s[^<>=]{1,100}=[^<>]{0,300}>|\s?/>|>[^\n]{0,300}</))
+      | (?:SELECT\ [^;]{1,300}\sFROM|(?i:select\ \*\ from)|INSERT\ INTO|UPDATE\ \S+\ SET|DELETE\ FROM|CREATE\ TABLE|ALTER\ TABLE)\s
+      | [^\n]{0,300}[\w)>"'\]]\ ?\{[\ \t\r]*$)
   | \bfunction(?:\(|\*?\ [\w$]+\(|\*?\ ?[\w$-]*\ ?(?:\([^)]{0,300}\)\s{0,9})?\{)
   | (?i:\bcreate\ (?:or\ replace\ )?function\ |<\?php|<%|<script)
 ''', re.MULTILINE | re.VERBOSE)

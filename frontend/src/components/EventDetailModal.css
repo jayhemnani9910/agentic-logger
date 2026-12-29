@@ -287,6 +287,7 @@
 
   .modal-header {
     padding: 16px;
+    flex-wrap: wrap;
   }
 
   .modal-header h2 {
@@ -305,6 +306,7 @@
 
   .modal-tabs {
     overflow-x: auto;
+    flex-shrink: 0;
     padding: 0 16px;
   }
 }

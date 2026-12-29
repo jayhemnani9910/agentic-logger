@@ -1031,3 +1031,17 @@ def test_text_cut_inside_an_emoji_is_saved_and_searched(app, client):
         db.session.delete(event)
         db.session.commit()
     assert client.post('/api/search', json={'query': 'lone \ud83d'}).status_code == 200
+
+
+def test_the_clipboard_list_is_filtered_by_all_the_card_shows(app, client):
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        copy = ClipboardEvent(content_type='text', raw_content='see you there', source_app='Thunderbird-Mail', tags='holiday-plan')
+        db.session.add(copy)
+        db.session.commit()
+        for word, count in [('thunderbird-m', 1), ('holiday-p', 1), ('see you there', 1), ('nothing-like-it', 0)]:
+            assert client.get(f'/api/clipboard?search={word}').get_json()['pagination']['total'] == count, word
+        db.session.delete(copy)
+        db.session.commit()

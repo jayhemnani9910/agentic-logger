@@ -40,7 +40,7 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 
@@ -48,13 +48,13 @@ For summaries and tags, install [Ollama](https://ollama.com) and pull the defaul
 ollama pull qwen3.5:4b
 ```
 
-Everything else works without it. Copies saved while Ollama was off get their summary later, once it is running.
+Everything else works without it. Copies of the last 30 days saved while Ollama was off get their summary later, once it is running.
 
 ## What it captures
 
 | What | How | Needs on Linux |
 |---|---|---|
-| Clipboard text | Checked once a second | `xclip` on X11 and GNOME, `wl-clipboard` on KDE, sway and other Wayland desktops |
+| Clipboard text | Checked once a second | `xclip` on X11 and GNOME, `wl-clipboard` on KDE, sway and other Wayland desktops. There capture reads each new copy, so one offered for a single paste (`wl-copy --paste-once`) is used up |
 | Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords | `tesseract-ocr` (Fedora: `tesseract` and `tesseract-osd`, Arch: `tesseract`, `tesseract-data-eng` and `tesseract-data-osd`; without `osd`, turned pictures are not read) |
 | Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
@@ -67,7 +67,7 @@ Shell history does not record exit codes, folders or durations. To save those to
 source /path/to/agentic-logger/shell-hook.sh
 ```
 
-The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
+The hook also saves every command right away, except one that replaces the shell, like `exec zsh`. Commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
 Without the hook, exit codes show as unknown. After removing the hook, close its terminals and run `rm ~/.local/share/agentic_logger/shell/*.hook`, so the history is read again at once.
 Bash writes history only when a shell exits, so commands show up late, and those of a terminal that is still open when capture stops are not saved. To save each command right away, add this to `~/.bashrc`:
@@ -99,7 +99,7 @@ flowchart LR
     G --> H[React dashboard]
 ```
 
-The dashboard refreshes itself every 10 seconds, and says at the top when capture is paused or not running. Copy anything back with one click, filter a list by text or kind, or show only the commands that failed.
+The dashboard refreshes itself every 10 seconds, and says at the top when capture is paused or not running. Copy anything back with one click, also pictures, filter a list by text, app or kind, or show only the commands that failed.
 
 Search in two ways: press Enter to search by meaning, or Shift+Enter to find exact words in copies, windows and commands.
 
@@ -136,7 +136,7 @@ Copy `.env.example` to `.env` to change a setting. All are optional. Run `./setu
 | `POSTGRES_PASSWORD` | `postgres` | Database password. In single quotes if it has a `$` or `#`. Run `./setup.sh` after changing it |
 | `POSTGRES_URL` | Local Docker database | Database that capture writes to. The dashboard and `./backup.sh` only know the Docker one |
 | `CORS_ORIGINS` | `http://localhost:3000` and `http://127.0.0.1:3000` | Pages allowed to call the API; changes asked for by any other page are refused |
-| `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
+| `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to. Add to these two: the dashboard and the health check need `localhost` |
 | `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept. To change it, stop capture and move the images there first, or the old ones are neither shown nor deleted |
 | `EXCLUDE_WINDOWS` | None | More windows to save nothing from, besides private browser windows: words in the title or app name, for example `KeePassXC,My Bank` |
 | `RETENTION_DAYS` | `0` (keep everything) | Capture deletes the copies, images, windows and commands it saved that are older than this many days. Events that agents sent to `/api/events` stay |

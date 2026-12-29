@@ -195,12 +195,14 @@ def register_extended_routes(app):
             since = datetime.utcnow() - timedelta(hours=hours)
             query = query.filter(ClipboardEvent.timestamp >= since)
             
-            # Search filter (exact content type)
+            # Search in all that the card shows
             if search_text:
                 escaped = _escape_like(search_text)
                 query = query.filter(
                     (ClipboardEvent.raw_content.ilike(f'%{escaped}%')) |
-                    (ClipboardEvent.processed_summary.ilike(f'%{escaped}%'))
+                    (ClipboardEvent.processed_summary.ilike(f'%{escaped}%')) |
+                    (ClipboardEvent.source_app.ilike(f'%{escaped}%')) |
+                    (ClipboardEvent.tags.ilike(f'%{escaped}%'))
                 )
 
             # App filter

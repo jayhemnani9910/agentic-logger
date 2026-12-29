@@ -41,7 +41,7 @@ export const clickable = (onClick) => ({
 });
 
 // Lists hold shortened text, so the full text is fetched when it is not passed in
-export const CopyButton = ({ eventType, eventId, text }) => {
+export const CopyButton = ({ eventType, eventId, text, label = '📄 Copy' }) => {
   const [state, setState] = useState('idle');
 
   const handleCopy = async (e) => {
@@ -51,8 +51,13 @@ export const CopyButton = ({ eventType, eventId, text }) => {
       if (full === undefined) {
         const { data } = await axios.get(`${apiUrl}/api/${API_KINDS[eventType]}/${eventId}/details`);
         full = eventType === 'clipboard' ? data.raw_data.content : data.basic.command;
+        if (data.basic.has_image) {
+          const image = await axios.get(`${apiUrl}/api/clipboard/${eventId}/image`, { responseType: 'blob' });
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': image.data })]);
+          full = null;
+        }
       }
-      await navigator.clipboard.writeText(full);
+      if (full !== null) await navigator.clipboard.writeText(full);
       setState('copied');
     } catch {
       setState('failed');
@@ -62,7 +67,7 @@ export const CopyButton = ({ eventType, eventId, text }) => {
 
   return (
     <button type="button" className="copy-button" onClick={handleCopy}>
-      {{ idle: '📄 Copy', copied: '✅ Copied', failed: '⚠️ Not copied' }[state]}
+      {{ idle: label, copied: '✅ Copied', failed: '⚠️ Not copied' }[state]}
     </button>
   );
 };

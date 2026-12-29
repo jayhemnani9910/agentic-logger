@@ -218,7 +218,10 @@ const EventDetailModal = ({ eventId, eventType, onClose, onDeleted, onOpen }) =>
           {data && (
             <>
               <div className="modal-timestamp">{new Date(data.timestamp || data.created_at).toLocaleString()}</div>
-              {eventType === 'clipboard' && data.raw_data.content && <CopyButton text={data.raw_data.content} />}
+              {data.basic?.has_image && <CopyButton eventType="clipboard" eventId={data.id} label="🖼️ Copy picture" />}
+              {eventType === 'clipboard' && data.raw_data.content && (
+                <CopyButton text={data.raw_data.content} label={data.basic.has_image ? '📄 Copy text' : undefined} />
+              )}
               {eventType === 'command' && <CopyButton text={data.basic.command} />}
               <button className={`modal-delete ${confirmDelete ? 'confirm' : ''}`} onClick={handleDelete}>
                 {confirmDelete ? 'Click again to delete' : '🗑️ Delete'}

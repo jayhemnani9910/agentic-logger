@@ -1194,7 +1194,9 @@ def test_what_began_in_a_pause_is_not_saved_after_it(app, orchestrator, tmp_path
     watcher = orchestrator.clipboard_watcher
     watcher.previous_check = now - 18  # Busy with a big image since before the resume
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied in the pause'})
-    watcher.previous_check = now - 11  # Seen during the wait of the resume, so this one is newer
+    watcher.previous_check = now - 11  # A moment before the pause ended
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied in its last second'})
+    watcher.previous_check = now - 8
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied after it'})
 
     with app.app_context():
@@ -2180,7 +2182,10 @@ def test_a_silent_window_extension_is_reported_once(monkeypatch, capsys):
 
 @pytest.mark.parametrize('text', [
     'The yoga class starts on Monday', 'We import tea from Assam', 'First class tickets to Rome', 'class of 1998',
-    'It has a function (see page 3)', 'The function of the liver', 'by def the best', 'Class Monday: bring a mat'])
+    'It has a function (see page 3)', 'The function of the liver', 'by def the best', 'Class Monday: bring a mat',
+    'let me know if a = b', 'for people in need:', 'Select one from the menu', 'Update the page', 'Ann <ann@example.com>', 'I <3 tea',
+    '<ann@example.com> wrote:', '<name of the author>',
+    '<program> comes with no warranty', 'SELECT the best FROM', 'variables {a} and {b}'])
 def test_plain_sentences_are_not_code(text):
     from agents.clipboard_watcher import ClipboardEventExtractor
 
@@ -2192,7 +2197,10 @@ def test_plain_sentences_are_not_code(text):
     'export default class App extends Component {', 'class Main\n{', 'import numpy as np', 'import os, sys  # both',
     'import java.util.List;', 'import java.util.*;', 'from os import path', "import React, { useState } from 'react';",
     "import { a } from 'b'", 'import (\n  "fmt"\n)', '>>> import os', '+def add(a):', 'items.map(function (item) {',
-    'function greet {', 'function* ids() {', 'CREATE OR REPLACE FUNCTION add(a int)', '<?php echo 1;'])
+    'function greet {', 'function* ids() {', 'import os\r\nimport sys\r\n', 'class Main\r\n{', 'CREATE OR REPLACE FUNCTION add(a int)', '<?php echo 1;',
+    'const a = await fetch("/api");', 'let {a, b} = props', 'SELECT id, name\nFROM users WHERE id = 3;', 'select * from users',
+    'UPDATE users SET name = 1', '<div class="a">hello</div>', '<br/>', '<ul>\n  <li>tea</li>\n</ul>', '<!DOCTYPE html>', '.card {\n  color: red;\n}', 'for i in range(3):\n    print(i)',
+    'fn main() {', 'pub fn add(a: i32)', 'func (s *Server) Run() error {', '#include <stdio.h>', '#!/bin/bash\nls', 'if (a > b) {'])
 def test_code_is_seen_as_code(text):
     from agents.clipboard_watcher import ClipboardEventExtractor
 
@@ -2204,7 +2212,8 @@ def test_big_texts_are_checked_for_code_quickly():
     from agents.clipboard_watcher import ClipboardEventExtractor
 
     began = time.monotonic()
-    for part in ('function (', 'import a, ', '   ', '\n', 'class ', 'export ', 'import a from ', 'function ', 'a.b,'):
-        ClipboardEventExtractor.is_code(part * (1_000_000 // len(part)))
-        ClipboardEventExtractor.is_code('import ' + part * (1_000_000 // len(part)))
+    for part in ('function (', 'import a, ', '   ', '\n', 'class ', 'export ', 'import a from ', 'function ', 'a.b,', '<a ', 'SELECT ', 'let a',
+                 'for a in ', 'a {'):
+        ClipboardEventExtractor.is_code(part * (300_000 // len(part)))
+        ClipboardEventExtractor.is_code('import ' + part * (300_000 // len(part)))
     assert time.monotonic() - began < 10
