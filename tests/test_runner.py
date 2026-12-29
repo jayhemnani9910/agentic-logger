@@ -225,12 +225,9 @@ def test_a_stop_swallowed_during_the_start_still_stops(monkeypatch, hangup):
 
 @pytest.mark.parametrize('line, lost', [
     ('EXCLUDE_WINDOWS="KeePassXC","My Bank"', True), ('EXCLUDE_WINDOWS=KeePassXC,"My Bank"', False),
+    ('EXCLUDE_WINDOWS=\nEXCLUDE_WINDOWS="KeePassXC","My Bank"', True),
     ('EXCLUDE_WINDOWS=', False), ('# EXCLUDE_WINDOWS="a","b"', False)])
-def test_capture_does_not_start_when_the_windows_to_exclude_cannot_be_read(monkeypatch, tmp_path, line, lost):
-    from dotenv import load_dotenv
-
-    monkeypatch.setattr(os, 'environ', {k: v for k, v in os.environ.items() if k != 'EXCLUDE_WINDOWS'})
+def test_capture_does_not_start_when_the_windows_to_exclude_cannot_be_read(tmp_path, line, lost):
     env = tmp_path / '.env'
     env.write_text(f'OLLAMA_MODEL=x\n{line}\nRETENTION_DAYS=0\n')
-    load_dotenv(env)
     assert local_agent_runner.exclusions_lost(str(env)) is lost

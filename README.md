@@ -42,7 +42,7 @@ To start capture by itself whenever you log in, run `./capture.sh autostart on` 
 
 To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. The same goes for the start of capture. On KDE and sway, copies made within ten seconds after a program you copied from hangs may be missed at any time. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
 
-While a copied text of several megabytes is checked for passwords, about a second per megabyte, only the last of the copies made meanwhile is saved.
+While a copied text of several megabytes is checked for passwords, about a second per megabyte, other copies can be missed.
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 

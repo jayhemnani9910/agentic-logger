@@ -2380,3 +2380,33 @@ def test_a_copy_from_before_the_start_stays_out_when_its_program_hangs_at_the_st
         watcher._check_clipboard()
     watcher.stop()
     assert seen == ['a new copy']
+
+
+def test_a_picture_that_does_not_fit_on_the_disk_leaves_the_space_free(monkeypatch, tmp_path):
+    import errno
+    from agents import ocr_agent
+
+    def full_disk(fd, mode):
+        os.write(fd, b'half')
+        os.close(fd)
+        raise OSError(errno.ENOSPC, 'No space left on device')
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    monkeypatch.setattr(ocr_agent.os, 'fdopen', full_disk)
+    with pytest.raises(OSError):
+        ocr_agent.OCRAgent._store_image(b'a big picture')
+    assert [path.stat().st_size for path in tmp_path.glob('*.png')] == [0]
+
+
+@pytest.mark.parametrize('checks_ago, unchecked, saved', [
+    ([17, 12, 7, 2], 1, True), ([17, 12, 7, 2], 15, True),  # On time
+    ([20, 15, 2], 18, False), ([20, 15], 18, False),  # Late in the time in question, or still not done
+    ([40, 20, 15, 10, 5], 3, True), ([], 3, True)])  # Late long before, or no window tracking
+def test_a_copy_is_left_out_when_its_window_may_have_gone_unseen(orchestrator, monkeypatch, checks_ago, unchecked, saved):
+    done = []
+    monkeypatch.setattr(orchestrator, '_process_text_event', lambda *args: done.append(args[0]))
+    window = {'window_title': 'notes', 'application': 'editor'}
+    orchestrator.activity_watcher._seen = [(time.monotonic() - ago, window) for ago in checks_ago]
+    orchestrator.clipboard_watcher.previous_check = time.time() - unchecked
+    orchestrator._on_clipboard_event({'type': 'text', 'content': 'a copy'})
+    assert done == ['a copy'] * saved

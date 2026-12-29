@@ -162,6 +162,14 @@ class ActivityWatcher:
         since = time.monotonic() - self.check_interval - max(seconds, 2)
         return [window for seen_at, window in self._seen if seen_at > since]
 
+    def missed_some(self, seconds: float) -> bool:
+        """Whether a window may have come and gone unseen in the last seconds: checking a copy of many megabytes for
+        passwords can hold up all else"""
+        now = time.monotonic()
+        times = [seen_at for seen_at, _ in self._seen] + [now]
+        return any(after - before > 2 * self.check_interval and after > now - seconds
+                   for before, after in zip(times, times[1:]))
+
     def _watch_loop(self):
         """Main watch loop"""
         while self.running:

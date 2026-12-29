@@ -1,6 +1,7 @@
 """
 OCR Agent - Extract text from images
 """
+import errno
 import hashlib
 import os
 import re
@@ -233,13 +234,18 @@ class OCRAgent:
         # Until its event is saved, so a capture that stops before that leaves no image nobody can find
         open(image_path + UNSAVED, 'w').close()
         fd = os.open(image_path, os.O_RDWR | os.O_CREAT, 0o600)
-        with os.fdopen(fd, 'r+b') as image:
-            os.fchmod(image.fileno(), 0o600)
-            # Copied before: writing it again could break the picture of the earlier event
-            if image.read() != image_data:
-                image.seek(0)
-                image.truncate()
-                image.write(image_data)
+        try:
+            with os.fdopen(fd, 'r+b') as image:
+                os.fchmod(image.fileno(), 0o600)
+                # Copied before: writing it again could break the picture of the earlier event
+                if image.read() != image_data:
+                    image.seek(0)
+                    image.truncate()
+                    image.write(image_data)
+        except OSError as e:
+            if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                os.truncate(image_path, 0)  # Half a picture would take the space smaller ones still fit in
+            raise
         return image_path
 
     def _get_clipboard_image(self) -> Optional[bytes]:

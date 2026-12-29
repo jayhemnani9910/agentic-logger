@@ -25,10 +25,12 @@ sys.path.append(os.path.join(ROOT, 'backend'))
 
 def exclusions_lost(env_file: str) -> bool:
     """Whether .env names windows to exclude in a line that cannot be read, as when each word has its own quotes"""
-    if 'EXCLUDE_WINDOWS' in os.environ or not os.path.exists(env_file):
+    from dotenv.parser import parse_stream
+    if not os.path.exists(env_file):
         return False
-    with open(env_file, errors='replace') as f:
-        return any(re.match(r'\s*(export\s+)?EXCLUDE_WINDOWS\s*=', line) for line in f)
+    with open(env_file, encoding='utf-8', errors='replace') as f:
+        return any(line.error and re.match(r'\s*(export\s+)?EXCLUDE_WINDOWS\s*=', line.original.string)
+                   for line in parse_stream(f))
 
 
 try:
