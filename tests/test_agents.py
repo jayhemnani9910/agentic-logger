@@ -723,10 +723,18 @@ def test_a_damaged_hook_record_does_not_block_the_rest(hooked):
 
 @pytest.mark.parametrize('shell', ['bash', 'zsh'])
 def test_shell_hook_saves_a_command_still_running_when_the_terminal_closes(hooked, tmp_path, shell):
+    import contextlib
     import signal
     import subprocess
     if not shutil.which(shell):
         pytest.skip(f'{shell} is not installed')
+    def command_line(pid):
+        try:
+            with open(f'/proc/{pid}/cmdline') as f:
+                return f.read()
+        except OSError:  # Ended just now
+            return ''
+
     write_rc(tmp_path, shell)
     main, terminal = os.openpty()
     process = subprocess.Popen([shell, '-i'], stdin=terminal, stdout=terminal, stderr=terminal, cwd=tmp_path,
@@ -736,13 +744,15 @@ def test_shell_hook_saves_a_command_still_running_when_the_terminal_closes(hooke
     children = f'/proc/{process.pid}/task/{process.pid}/children'
     while time.monotonic() < deadline:
         with open(children) as f:
-            running = [open(f'/proc/{pid}/cmdline').read() for pid in f.read().split() if os.path.exists(f'/proc/{pid}')]
-        if any('20' in command for command in running):
+            running = [int(pid) for pid in f.read().split() if '20' in command_line(pid)]
+        if running:
             break
         time.sleep(0.05)
     os.killpg(process.pid, signal.SIGHUP)
-    for pid in open(children).read().split():
-        os.kill(int(pid), signal.SIGHUP)
+    # Only the command, as a closing terminal does, not what the shell itself starts to save it
+    for pid in running:
+        with contextlib.suppress(ProcessLookupError):  # The shell may have ended it already
+            os.kill(pid, signal.SIGHUP)
     process.wait(timeout=10)
     os.close(main)
     os.close(terminal)
