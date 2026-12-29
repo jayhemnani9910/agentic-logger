@@ -225,6 +225,17 @@ def test_mcp_refuses_a_time_before_all_time_zones():
         mcp_server.history_around('0001-01-01')
 
 
+@pytest.mark.parametrize('there, left_out', [(5, False), (6, True)])
+def test_mcp_says_when_the_limit_leaves_events_out(monkeypatch, there, left_out):
+    at = datetime.now(timezone.utc)
+    items = [{'type': 'command', 'timestamp': (at + timedelta(seconds=n - 3)).isoformat(), 'text': f'true {n}', 'folder': None,
+              'exit_code': 0} for n in range(there)]
+    monkeypatch.setattr(mcp_server, 'log_call', lambda *args: None)
+    monkeypatch.setattr(mcp_server, 'call_api', lambda path, body=None, **params: {'data': items[:(body or params)['limit']]})
+    for reply in (mcp_server.search_history('true', limit=5), mcp_server.history_around(at.isoformat(), limit=5)):
+        assert len(reply['events']) == 5 and ('left_out' in reply) == left_out
+
+
 def test_mcp_hides_a_misread_key_from_an_older_picture(monkeypatch):
     monkeypatch.setenv('MCP_SHARE', 'clipboard')
     item = {'type': 'clipboard', 'timestamp': '2026-01-01T00:00:00Z', 'title': 'image: Firefox', 'app': 'Firefox',

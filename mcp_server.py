@@ -85,8 +85,11 @@ def as_reply(items: list[dict], limit: int, start: int = 0) -> dict[str, Any]:
     for place in sorted(range(len(items)), key=lambda place: abs(place - start)):
         item = items[place]
         kind = KIND_OF_ITEM.get(item['type'])
-        if kind not in shared or len(events) == limit:
+        if kind not in shared:
             continue
+        if len(events) == limit:
+            full = True
+            break
         text = item.get('text') or item.get('content') or item.get('window_title') or item.get('command')
         event = {'kind': kind, 'time': item['timestamp'], 'text': clean(text)}
         if kind == 'commands':
@@ -119,7 +122,8 @@ def search_history(query: str, days: int = 7, limit: int = 10, by_meaning: bool 
     With by_meaning, the closest in meaning instead, best first: for when the exact words are not known.
     Looks at the last 7 days unless days is given, 30 at most."""
     days, limit = between(days, 1, MAX_DAYS), between(limit, 1, MAX_ITEMS)
-    question = {'query': query, 'types': [KINDS[kind] for kind in shared_kinds()], 'hours': days * 24, 'limit': limit}
+    # One more than asked for tells whether there are more
+    question = {'query': query, 'types': [KINDS[kind] for kind in shared_kinds()], 'hours': days * 24, 'limit': limit + 1}
     if not question['types']:
         items = []  # For the API, no types means all of them
     elif by_meaning:
@@ -144,13 +148,11 @@ def history_around(time: str, minutes: int = 10, limit: int = 20) -> dict[str, A
         raise RuntimeError('time must look like 2026-01-31T10:00:00Z') from None
     if (datetime.now(timezone.utc) - at).days >= MAX_DAYS:
         raise RuntimeError(f'Only the last {MAX_DAYS} days can be read')
-    found = call_api('/api/timeline', at=at.isoformat(), minutes=minutes, limit=limit,
+    found = call_api('/api/timeline', at=at.isoformat(), minutes=minutes, limit=limit + 1,
                      types=','.join(KINDS[kind] for kind in shared_kinds()))
     # Half from before and half from after; a side with fewer leaves its places to the other
-    before = [item for item in found['data'] if datetime.fromisoformat(item['timestamp']) < at]
-    after = found['data'][len(before):]
-    before = before[max(0, len(before) - max(limit // 2, limit - len(after))):]
-    reply = as_reply(before + after[:limit - len(before)], limit, start=len(before))
+    before = sum(datetime.fromisoformat(item['timestamp']) < at for item in found['data'])
+    reply = as_reply(found['data'], limit, start=before)
     log_call('history_around', {'around': at.isoformat(), 'minutes': minutes}, len(reply['events']))
     return reply
 

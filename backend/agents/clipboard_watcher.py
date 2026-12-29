@@ -5,6 +5,7 @@ Monitors clipboard for copy/paste events with event-driven architecture
 import importlib.util
 import json
 import os
+import select
 import shutil
 import sys
 import threading
@@ -62,6 +63,13 @@ class ClipboardWatcher:
     
     def _detect_platform(self) -> str:
         """Detect clipboard manager available on system"""
+        wayland = os.environ.get('WAYLAND_DISPLAY')
+        # KDE and sway show copies of Wayland programs to X programs like xclip only while an X window is active
+        if wayland and shutil.which('wl-paste') and self._wl_paste_needs_no_focus():
+            return 'wl-clipboard'
+        if wayland and not shutil.which('wl-paste') and 'GNOME' not in os.environ.get('XDG_CURRENT_DESKTOP', ''):
+            print("Warning: install wl-clipboard too, or most copies are missed on KDE, sway and other Wayland desktops.")
+
         # xclip exits non-zero on an empty clipboard too, so only a display error rules it out
         if os.environ.get('DISPLAY') and shutil.which('xclip'):
             try:
@@ -74,13 +82,23 @@ class ClipboardWatcher:
             except (subprocess.SubprocessError, OSError):
                 pass
 
-        if os.environ.get('WAYLAND_DISPLAY') and shutil.which('wl-paste'):
+        if wayland and shutil.which('wl-paste'):
             return 'wl-clipboard'
 
         if sys.platform != 'linux' and importlib.util.find_spec('pyperclip'):
             return 'pyperclip'
 
         return 'none'
+
+    @staticmethod
+    def _wl_paste_needs_no_focus() -> bool:
+        """False on GNOME, where wl-paste would take the focus for each check. Its watch mode ends there at once, and
+        elsewhere reports the current copy at once"""
+        with subprocess.Popen(['wl-paste', '--watch', 'echo'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as watch:
+            assert watch.stdout
+            answered = bool(select.select([watch.stdout], [], [], 5)[0]) and watch.stdout.read(1) != b''
+            watch.kill()
+        return answered
 
     def _list_targets(self) -> Optional[list]:
         """Formats the current copy is offered in; empty where formats are not known, None when listing failed"""

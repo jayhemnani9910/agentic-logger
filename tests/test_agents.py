@@ -2073,3 +2073,19 @@ def test_a_shell_in_a_container_of_another_user_is_not_an_open_terminal(monkeypa
     assert CommandLogger._terminals_open_since() > time.time() - 1
     (tmp_path / 'status').write_text('Name:\tsh\nNSpid:\t7\n')  # As with sudo
     assert CommandLogger._terminals_open_since() < time.time() - 1
+
+
+@pytest.mark.parametrize('watch, platform', [
+    ('echo; exec sleep 60', 'wl-clipboard'),  # KDE and sway
+    ('echo "Watch mode requires a compositor that supports ..." >&2; exit 1', 'xclip'),  # GNOME
+])
+def test_wayland_copies_are_read_the_way_the_desktop_allows(monkeypatch, tmp_path, watch, platform):
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    for name, script in (('wl-paste', watch), ('xclip', 'exit 1')):
+        (tmp_path / name).write_text(f'#!/bin/sh\n{script}\n')
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:{os.environ["PATH"]}')
+    monkeypatch.setenv('DISPLAY', ':0')
+    monkeypatch.setenv('WAYLAND_DISPLAY', 'wayland-0')
+    assert ClipboardWatcher().platform == platform
