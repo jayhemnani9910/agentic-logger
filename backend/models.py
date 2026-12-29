@@ -47,5 +47,6 @@ class AgentSession(db.Model):
             'status': self.status,
             'started_at': utc_iso(self.started_at),
             'ended_at': utc_iso(self.ended_at),
-            'event_count': self.event_count
+            'event_count': self.event_count,
+            'info': self.info
         }

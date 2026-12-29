@@ -124,7 +124,7 @@ def create_session():
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
 
-@api_bp.route('/sessions/<agent_id>', methods=['GET'])
+@api_bp.route('/sessions/<path:agent_id>', methods=['GET'])
 def get_session(agent_id):
     """Get agent session"""
     try:
@@ -135,7 +135,7 @@ def get_session(agent_id):
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 
-@api_bp.route('/sessions/<agent_id>', methods=['PUT'])
+@api_bp.route('/sessions/<path:agent_id>', methods=['PUT'])
 def update_session(agent_id):
     """Update agent session"""
     try:
@@ -150,8 +150,10 @@ def update_session(agent_id):
         if 'info' in data:
             session.info = data['info']
         
-        if data.get('status') == 'completed':
+        if data.get('status') in ('completed', 'failed'):
             session.ended_at = datetime.utcnow()
+        elif data.get('status') == 'active':
+            session.ended_at = None
         
         db.session.commit()
         return jsonify(session.to_dict()), 200

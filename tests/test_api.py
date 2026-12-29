@@ -952,3 +952,51 @@ def test_a_document_pasted_into_the_search_is_refused(client):
         refused = client.post(path, json=body)
         assert refused.status_code == 400 and '100 words at most' in refused.get_json()['error']
     assert client.post('/api/search', json={'query': ' '.join(words[:100])}).status_code == 200
+
+
+@pytest.mark.parametrize('agent_id', ['team/agent-1', 'agent #1', 'what?', '50% done'])
+def test_agent_logger_ends_sessions_of_any_name(app, client, monkeypatch, capsys, agent_id):
+    import agent_logger
+
+    class Reply:
+        def __init__(self, reply):
+            self.status_code, self.text, self.json = reply.status_code, reply.text, reply.get_json
+
+    def send(method):
+        return lambda url, json, timeout: Reply(client.open(url.removeprefix('http://localhost:8000'), method=method, json=json))
+
+    monkeypatch.setattr(agent_logger.requests, 'post', send('POST'))
+    monkeypatch.setattr(agent_logger.requests, 'put', send('PUT'))
+    logger = agent_logger.AgentLogger(agent_id=agent_id)
+    assert logger.start_session({'goal': 'made up'})
+    assert logger.log_error('boom\x00', 'trace\x00back')
+    assert logger.end_session() and not capsys.readouterr().out
+    session = client.get(f'/api/sessions/{agent_logger.quote(agent_id, safe="")}').get_json()
+    assert session['status'] == 'completed' and session['ended_at'] and session['event_count'] == 1
+    assert session['info'] == {'goal': 'made up'}
+    event = client.get('/api/events', query_string={'agent_id': agent_id}).get_json()['events'][0]
+    assert event['message'] == 'boom' and event['data'] == {'traceback': 'traceback'}
+
+    assert not logger.log_event('') and 'event_type is required' in capsys.readouterr().out
+
+
+def test_a_session_has_an_end_only_when_it_ended(client):
+    client.post('/api/sessions', json={'agent_id': 'fails'})
+    for status, ended in (('failed', True), ('active', False), ('completed', True)):
+        assert bool(client.put('/api/sessions/fails', json={'status': status}).get_json()['ended_at']) == ended
+
+
+@pytest.mark.skipif('TEST_DATABASE_URL' not in os.environ, reason='needs Postgres')
+def test_the_first_request_after_a_database_restart_works(app, client):
+    from sqlalchemy import create_engine, text
+    from extensions import db
+
+    assert client.get('/api/events').status_code == 200
+    with app.app_context():
+        other = create_engine(db.engine.url)
+    with other.connect() as connection:
+        connection.execute(text('SELECT pg_terminate_backend(pid) FROM pg_stat_activity '
+                                'WHERE datname = current_database() AND pid <> pg_backend_pid()'))
+    other.dispose()
+    reply = client.post('/api/events', json={'event_type': 'after'})
+    assert reply.status_code == 201, reply.get_json()

@@ -19,7 +19,10 @@ class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key')
     SQLALCHEMY_DATABASE_URI = database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {'hide_parameters': True}  # An error message would quote the history
+    SQLALCHEMY_ENGINE_OPTIONS = {
+        'hide_parameters': True,  # An error message would quote the history
+        'pool_pre_ping': True,  # Else the first request after a restart of the database fails
+    }
     LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO')
     WORKERS = int(os.getenv('WORKERS', 4))
     TIMEOUT = int(os.getenv('TIMEOUT', 120))

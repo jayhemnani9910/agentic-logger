@@ -58,6 +58,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Copies made while Ollama was off never got a summary.
 - Odd API input gave a server error instead of a clear message.
 - Event counts on agent sessions.
+- Agent sessions with a name like `team/agent` never ended, their `info` was not returned, and events with NUL characters were lost.
 - Other web pages could delete events or start analysis through the API.
 - Folder names of commands went around the credential filter.
 - Captured commands were printed to the terminal.

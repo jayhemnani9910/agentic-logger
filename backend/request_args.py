@@ -1,6 +1,8 @@
 """
 Read numbers and JSON from a request, so odd input is corrected or refused instead of failing in the database
 """
+from typing import Any
+
 from flask import abort, request
 from werkzeug.exceptions import HTTPException
 
@@ -28,7 +30,18 @@ def json_object() -> dict:
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         abort(400, 'The request body must be a JSON object')
-    return data
+    return _without_nul(data) if b'\\u0000' in request.get_data() else data
+
+
+def _without_nul(value: Any) -> Any:
+    """value without the NUL characters PostgreSQL cannot hold, as in raw output of a tool"""
+    if isinstance(value, str):
+        return value.replace('\x00', '')
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    return value
 
 
 def text(value) -> str:

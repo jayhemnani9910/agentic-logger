@@ -1,9 +1,18 @@
 """
 Agent implementation for event logging
 """
+from urllib.parse import quote
+
 import requests
 
 REQUEST_TIMEOUT = 5
+
+
+def _accepted(resp, status):
+    if resp.status_code != status:
+        print(f'Not saved, the API answered {resp.status_code}: {resp.text[:300]}')
+    return resp.status_code == status
+
 
 class AgentLogger:
     def __init__(self, api_url='http://localhost:8000/api', agent_id=None):
@@ -22,7 +31,7 @@ class AgentLogger:
                 },
                 timeout=REQUEST_TIMEOUT
             )
-            if resp.status_code == 201:
+            if _accepted(resp, 201):
                 self.session_id = resp.json()['id']
                 return True
         except Exception as e:
@@ -44,7 +53,7 @@ class AgentLogger:
                 },
                 timeout=REQUEST_TIMEOUT
             )
-            return resp.status_code == 201
+            return _accepted(resp, 201)
         except Exception as e:
             print(f'Error logging event: {e}')
         return False
@@ -53,11 +62,11 @@ class AgentLogger:
         """End agent session"""
         try:
             resp = requests.put(
-                f'{self.api_url}/sessions/{self.agent_id}',
+                f'{self.api_url}/sessions/{quote(self.agent_id, safe="")}',
                 json={'status': 'completed'},
                 timeout=REQUEST_TIMEOUT
             )
-            return resp.status_code == 200
+            return _accepted(resp, 200)
         except Exception as e:
             print(f'Error ending session: {e}')
         return False
