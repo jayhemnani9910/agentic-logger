@@ -2011,3 +2011,16 @@ def test_a_terminal_counts_as_open_while_capture_runs_in_its_background(hooked, 
                            input=f'sleep 1\n{look} &\nwait\nexit\n'.encode(), capture_output=True, timeout=30).stdout.decode()
     opened = float(shown.rpartition('open ')[2].split()[0])
     assert opened < started + 0.7  # Before the sleep; another terminal may be open since longer
+
+
+def test_a_busy_program_at_the_start_does_not_turn_copies_off(monkeypatch):
+    import subprocess
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    def busy(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+
+    monkeypatch.setenv('DISPLAY', ':99')
+    monkeypatch.setattr(shutil, 'which', lambda name: f'/usr/bin/{name}')
+    monkeypatch.setattr(subprocess, 'run', busy)
+    assert ClipboardWatcher()._detect_platform() == 'xclip'

@@ -68,6 +68,8 @@ class ClipboardWatcher:
                                         capture_output=True, timeout=5, text=True, errors='ignore')
                 if 'open display' not in result.stderr:
                     return 'xclip'
+            except subprocess.TimeoutExpired:
+                return 'xclip'  # The program that holds the copy is busy, so there is a display
             except (subprocess.SubprocessError, OSError):
                 pass
 

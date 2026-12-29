@@ -70,7 +70,7 @@ source /path/to/agentic-logger/shell-hook.sh
 The hook also saves every command right away. Commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
 Without the hook, exit codes show as unknown.
-Bash writes history only when a shell exits, so commands show up late. To save each command right away, add this to `~/.bashrc`:
+Bash writes history only when a shell exits, so commands show up late, and those of a terminal that is still open when capture stops are not saved. To save each command right away, add this to `~/.bashrc`:
 
 ```bash
 PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND%;}; }history -a"
