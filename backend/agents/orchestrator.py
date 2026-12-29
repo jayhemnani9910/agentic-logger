@@ -115,6 +115,8 @@ class EventOrchestrator:
 
     def _write(self, event_type: str, event):
         with self.app.app_context():
+            # Reading the event back after the commit could fail, and look like a save that failed
+            self.db.session().expire_on_commit = False
             self.db.session.add(event)
             try:
                 self.db.session.commit()
@@ -143,9 +145,9 @@ class EventOrchestrator:
         with self._waiting_lock:
             while self.waiting:
                 event_type, event = self.waiting[0]
-                for row in [event, *getattr(event, 'ocr_results', [])]:
-                    row.id = None  # From the failed save
                 try:
+                    for row in [event, *getattr(event, 'ocr_results', [])]:
+                        row.id = None  # From the failed save
                     self._write(event_type, event)
                 except Exception as e:
                     if database_away(e):

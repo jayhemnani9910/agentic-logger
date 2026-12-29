@@ -1546,3 +1546,33 @@ def test_bash_hook_does_not_save_the_last_command_of_an_earlier_terminal(hooked,
     (tmp_path / '.bash_history').write_text('echo from yesterday\n')
     run_shell(tmp_path, 'bash', ' echo secret\necho today\nexit\n', before='HISTCONTROL=ignoreboth:erasedups')
     assert [c['command'] for c in hooked.read_new_commands()] == ['echo today']
+
+
+@pytest.mark.parametrize('kind, content', [('text', 'gapword'), ('image', b'gapimage')])
+def test_a_connection_lost_right_after_a_save_does_not_make_it_wait(app, orchestrator, tmp_path, monkeypatch, kind, content):
+    from sqlalchemy.exc import OperationalError
+    from agents import ocr_agent
+    from extensions import db
+    from models_extended import ClipboardEvent, OCRResult
+
+    monkeypatch.setattr(ocr_agent, 'IMAGE_DIR', str(tmp_path))
+    monkeypatch.setattr(orchestrator.ocr_agent, 'process_image', lambda path: {'success': True, 'extracted_text': 'gapword'})
+    commit = db.session.commit
+
+    def commit_then_lose_the_connection():
+        commit()
+        monkeypatch.setattr(db.session(), 'execute', lose)
+        monkeypatch.setattr(db.session(), 'connection', lose)
+
+    def lose(*args, **kwargs):
+        raise OperationalError('', {}, Exception('server closed the connection'))
+
+    monkeypatch.setattr(db.session, 'commit', commit_then_lose_the_connection)
+    orchestrator._on_clipboard_event({'type': kind, 'content': content})
+    monkeypatch.setattr(db.session, 'commit', commit)
+
+    assert not orchestrator.waiting and orchestrator.analysis_queue.qsize() == 1
+    with app.app_context():
+        OCRResult.query.delete()
+        assert ClipboardEvent.query.filter_by(raw_content='gapword').delete() == 1
+        db.session.commit()
