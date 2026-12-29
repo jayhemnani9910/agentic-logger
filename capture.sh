@@ -14,8 +14,9 @@ case "$1" in
     resume)
         [ -e "$PAUSE_FILE" ] || { echo "Capture is not paused"; exit 0; }
         echo "Resuming in 6 seconds..."; sleep 6
-        # The times of these two tell capture what belongs to the pause when it only gets to see it later
-        touch "$PAUSE_FILE-until" && mv "$PAUSE_FILE" "$PAUSE_FILE-from" && echo "Capture resumed"; exit 0 ;;
+        # When each pause began and ended, for what capture only gets to see later, such as a long command
+        echo "$(stat -c %Y "$PAUSE_FILE") $(date +%s)" >> "$PAUSE_FILE-times"
+        rm "$PAUSE_FILE"; echo "Capture resumed"; exit 0 ;;
     # Start capture with the desktop session, through a systemd user service
     autostart)
         SERVICE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/agentic-logger.service"

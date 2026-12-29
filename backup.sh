@@ -45,7 +45,7 @@ if [ "$1" = restore ]; then
     fi
     # A backup from an older version lacks newer columns; the API adds them when it starts
     docker compose restart backend
-    echo "✅ Restored from $FILE"
+    echo "✅ Restored from $FILE. Reload the dashboard if it is open."
     exit 0
 fi
 

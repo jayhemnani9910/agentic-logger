@@ -908,3 +908,39 @@ def test_commands_of_the_same_second_keep_their_order(app, client):
         with app.app_context():
             CommandEvent.query.filter(CommandEvent.command.like('sametime%')).delete(synchronize_session=False)
             db.session.commit()
+
+
+def test_an_allowed_page_may_be_written_with_a_slash(monkeypatch):
+    from app import create_app
+    monkeypatch.setenv('CORS_ORIGINS', 'http://localhost:3000/')
+    client = create_app('testing').test_client()
+    assert client.post('/api/search', json={}, headers={'Origin': 'http://localhost:3000'}).status_code == 400
+    assert client.post('/api/search', json={}, headers={'Origin': 'http://elsewhere'}).status_code == 403
+
+
+def test_scrub_goes_on_when_an_event_is_deleted_meanwhile(app, monkeypatch):
+    import scrub
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    with app.app_context():
+        events = [ClipboardEvent(content_type='text', raw_content=f'password=madeup{i}') for i in range(5)]
+        db.session.add_all(events)
+        db.session.commit()
+        ids = [event.id for event in events]
+        real, steps = scrub._scrub_clipboard, scrub._in_steps
+        monkeypatch.setattr(scrub, '_in_steps', lambda model, apply: steps(model, apply, step=2))
+
+        def delete_a_later_one(event):
+            if event.id == ids[0]:
+                ClipboardEvent.query.filter_by(id=ids[3]).delete(synchronize_session=False)
+            return real(event)
+
+        monkeypatch.setattr(scrub, '_scrub_clipboard', delete_a_later_one)
+        try:
+            found = scrub.scrub(apply=True)['clipboard']
+            assert [i for i in found if i in ids] == ids[:3] + ids[4:]
+            assert ClipboardEvent.query.filter(ClipboardEvent.raw_content.like('password=madeup%')).count() == 0
+        finally:
+            ClipboardEvent.query.filter(ClipboardEvent.id.in_(ids)).delete(synchronize_session=False)
+            db.session.commit()

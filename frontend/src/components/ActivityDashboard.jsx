@@ -105,6 +105,7 @@ const ActivityDashboard = () => {
     setSearchResults((results) => results.filter((r) => !(r.type === eventType && r.id === eventId)));
     setSemanticResults((results) => results.filter((r) => !(r.type === eventType && r.event.id === eventId)));
     setSelectedEvent(null);
+    load();  // A refresh asked for before the delete would bring it back
   };
 
   const search = async (byMeaning) => {

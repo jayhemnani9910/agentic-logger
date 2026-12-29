@@ -130,8 +130,8 @@ Copy `.env.example` to `.env` to change a setting. All are optional. Run `./setu
 | `POSTGRES_URL` | Local Docker database | Database that capture writes to. The dashboard and `./backup.sh` only know the Docker one |
 | `CORS_ORIGINS` | `http://localhost:3000` and `http://127.0.0.1:3000` | Pages allowed to call the API; changes asked for by any other page are refused |
 | `TRUSTED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
-| `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept |
-| `EXCLUDE_WINDOWS` | `Private Browsing,Incognito,InPrivate` | Windows to save nothing from: words in the title or app name, for example `KeePassXC,My Bank` |
+| `IMAGE_DIR` | `~/.local/share/agentic_logger/images` | Where copied images are kept. To change it, stop capture and move the images there first, or the old ones are neither shown nor deleted |
+| `EXCLUDE_WINDOWS` | None | More windows to save nothing from, besides private browser windows: words in the title or app name, for example `KeePassXC,My Bank` |
 | `RETENTION_DAYS` | `0` (keep everything) | Capture deletes events and images older than this many days |
 
 ## API

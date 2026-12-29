@@ -29,7 +29,8 @@ def create_app(config_name='production'):
     
     # Initialize extensions
     db.init_app(app)
-    origins = env_list('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')
+    # A browser sends its address without the slash people copy along
+    origins = [origin.rstrip('/') for origin in env_list('CORS_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')]
     CORS(app, origins=origins)
 
     @app.before_request

@@ -10,8 +10,10 @@ import requests
 from datetime import datetime
 from typing import Optional, Dict, Any
 
-OLLAMA_URL = os.getenv('OLLAMA_URL', 'http://localhost:11434')
-OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'qwen3.5:4b')
+OLLAMA_URL = (os.getenv('OLLAMA_URL') or 'http://localhost:11434').rstrip('/')
+if '://' not in OLLAMA_URL:
+    OLLAMA_URL = f'http://{OLLAMA_URL}'  # As in Ollama's own OLLAMA_HOST
+OLLAMA_MODEL = os.getenv('OLLAMA_MODEL') or 'qwen3.5:4b'
 AVAILABILITY_CHECK_SECONDS = 30
 
 class LLMProcessor:

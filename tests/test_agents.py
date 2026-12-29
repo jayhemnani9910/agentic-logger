@@ -1162,9 +1162,8 @@ def test_what_began_in_a_pause_is_not_saved_after_it(app, orchestrator, tmp_path
     from models_extended import ClipboardEvent, CommandEvent
 
     now = time.time()
-    for name, ago in (('from', 60), ('until', 30)):
-        (tmp_path / f'paused-{name}').touch()
-        os.utime(tmp_path / f'paused-{name}', (now - ago, now - ago))
+    # The long command below began in the first of these
+    (tmp_path / 'paused-times').write_text(f'{now - 60:.0f} {now - 30:.0f}\n{now - 20:.0f} {now - 10:.0f}\n')
 
     def command(text, ago):
         started = (datetime.utcnow() - timedelta(seconds=ago)).replace(microsecond=0)
@@ -1175,7 +1174,7 @@ def test_what_began_in_a_pause_is_not_saved_after_it(app, orchestrator, tmp_path
     command('pausetest after', 5)
 
     watcher = orchestrator.clipboard_watcher
-    watcher.previous_check = now - 50  # Busy with a big image since then
+    watcher.previous_check = now - 15  # Busy with a big image since then
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied in the pause'})
     watcher.previous_check = now - 1
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'pausetest copied after it'})
@@ -1246,13 +1245,10 @@ def test_a_copy_has_the_time_it_was_made_not_when_it_was_read(app, orchestrator,
 
 
 def test_a_clock_set_back_after_a_pause_does_not_stop_saving(orchestrator, tmp_path):
-    now = time.time()
-    for name, ahead in (('from', 3600), ('until', 3700)):
-        (tmp_path / f'paused-{name}').touch()
-        os.utime(tmp_path / f'paused-{name}', (now + ahead, now + ahead))
-    assert orchestrator.last_pause() == (0, 0)
-    os.utime(tmp_path / 'paused-until', (now - 1, now - 1))
-    assert orchestrator.last_pause()[1] == pytest.approx(now - 1)
+    now = int(time.time())
+    assert orchestrator.past_pauses() == []
+    (tmp_path / 'paused-times').write_text(f'{now - 90} {now - 80}\n{now + 3600} {now + 3700}\n')
+    assert orchestrator.past_pauses() == [(now - 90, now - 79)]
 
 
 def test_a_clock_set_back_during_a_command_gives_no_duration(hooked):
@@ -1282,3 +1278,47 @@ def test_tesseract_without_english_is_reported_at_the_start(monkeypatch, capsys,
         command, 0, 'List of available languages in "/usr/share/tessdata/" (2):\n' + languages, ''))
     assert OCRAgent().tesseract_available is readable
     assert ('not saved' in capsys.readouterr().out) is not readable
+
+
+@pytest.mark.parametrize('env, code, expected', [
+    ({'EXCLUDE_WINDOWS': 'KeePassXC, My Bank'}, '''from agents.orchestrator import is_excluded
+print([is_excluded({'window_title': title}) for title in ('x - Private Browsing', 'keepassxc', 'my bank', 'notes')])''',
+     '[True, True, True, False]'),
+    ({'EXCLUDE_WINDOWS': ''}, '''from agents.orchestrator import is_excluded
+print(is_excluded({'window_title': '[InPrivate] page'}), is_excluded({'window_title': 'notes'}))''', 'True False'),
+    ({'IMAGE_DIR': '$HOME/my shots'}, 'from agents.ocr_agent import IMAGE_DIR; print(IMAGE_DIR)', '/home/me/my shots'),
+    ({'OLLAMA_URL': '10.0.0.5:11434/', 'OLLAMA_MODEL': ''}, '''import llm_processor
+from agents.llm_processor import OLLAMA_URL, OLLAMA_MODEL
+print(OLLAMA_URL, OLLAMA_MODEL, llm_processor.OLLAMA_URL)''',
+     'http://10.0.0.5:11434 qwen3.5:4b http://10.0.0.5:11434'),
+    ({'OLLAMA_URL': ''}, 'from agents.llm_processor import OLLAMA_URL; print(OLLAMA_URL)', 'http://localhost:11434'),
+])
+def test_settings_as_people_type_them(env, code, expected):
+    import subprocess
+    import sys
+    done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60,
+                          cwd=os.path.join(os.path.dirname(os.path.dirname(__file__)), 'backend'),
+                          env={'PATH': os.environ['PATH'], 'HOME': '/home/me', 'PYTHONDONTWRITEBYTECODE': '1', **env})
+    assert done.stdout.strip() == expected, done.stderr
+
+
+def test_capture_sh_writes_down_each_pause(tmp_path):
+    import subprocess
+    (tmp_path / 'sleep').write_text('#!/bin/sh\n')
+    (tmp_path / 'sleep').chmod(0o755)
+
+    def capture(command):
+        return subprocess.run(['bash', os.path.join(os.path.dirname(os.path.dirname(__file__)), 'capture.sh'), command],
+                              env={'HOME': str(tmp_path), 'PATH': f"{tmp_path}:{os.environ['PATH']}"}, timeout=30,
+                              capture_output=True, text=True, check=True).stdout
+
+    folder = tmp_path / '.local/share/agentic_logger'
+    assert 'not paused' in capture('resume')
+    for _ in range(2):
+        capture('pause')
+        os.utime(folder / 'paused', (1000, 1000))
+        capture('pause')  # Again: the pause still began at the first
+        capture('resume')
+        assert not (folder / 'paused').exists()
+    pauses = [line.split() for line in (folder / 'paused-times').read_text().splitlines()]
+    assert [began for began, _ in pauses] == ['1000', '1000'] and all(abs(int(e) - time.time()) < 60 for _, e in pauses)

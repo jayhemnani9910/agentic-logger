@@ -3,7 +3,6 @@ Background Processing Queue for LLM-based content analysis using Ollama
 """
 import json
 import logging
-import os
 import time
 from typing import Dict, Any
 import requests
@@ -13,12 +12,11 @@ try:
 except ImportError:
     from .models_extended import ClipboardEvent, CommandEvent
 
+from agents.llm_processor import OLLAMA_MODEL, OLLAMA_URL
 from agents.ocr_agent import SENSITIVE_PLACEHOLDER
 
 logger = logging.getLogger(__name__)
 
-OLLAMA_URL = os.getenv('OLLAMA_URL', 'http://localhost:11434')
-OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'qwen3.5:4b')
 # A summary that failed, for example because Ollama was down, is tried again after this many seconds
 RETRY_AFTER = 600
 
