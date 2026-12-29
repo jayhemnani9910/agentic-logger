@@ -26,7 +26,7 @@ git clone https://github.com/jayhemnani9910/agentic-logger && cd agentic-logger 
 
 The dashboard is now at <http://localhost:3000>.
 
-To update later, run `git pull && ./setup.sh`. The pull alone is not enough: the containers have to be rebuilt too. Then stop and start `./capture.sh`, unless it starts by itself at login.
+To update later, run `git pull && ./setup.sh`. The pull alone is not enough: the containers have to be rebuilt too. Then stop and start `./capture.sh`, unless it starts by itself at login. Before you go back to a version older than this one, run `docker compose exec postgres psql -U postgres agentic_logger -c 'DROP EXTENSION vector CASCADE'`, or its database refuses to save anything. Nothing is lost by it: this version fills the search in again.
 
 ## Start capturing
 

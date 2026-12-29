@@ -1,8 +1,9 @@
 """
 Semantic search over saved copies, windows and commands
 """
-import heapq
 from datetime import datetime, timedelta
+from itertools import islice
+from typing import Iterator
 
 import numpy as np
 from sqlalchemy import Float, func, literal_column, select, text, true
@@ -32,19 +33,19 @@ def _has_vector_columns() -> bool:
         "AND column_name = 'embedding_vector'")).scalar() == len(SEARCHED)
 
 
-def _best_in_database(model, wanted, query_embedding: list, limit: int) -> list:
-    """The closest of the wanted events as (similarity, id), compared by pgvector"""
+def _ranked_in_database(model, wanted, query_embedding: list) -> Iterator:
+    """The wanted events as (similarity, id), closest first, compared by pgvector"""
     query_vector = text('CAST(:query_vector AS vector)').bindparams(query_vector=str(query_embedding))
     distance = literal_column('embedding_vector').op('<=>', return_type=Float)(query_vector)
     rows = db.session.query(1 - distance, model.id).filter(
-        literal_column('embedding_vector').isnot(None), wanted).order_by(distance).limit(limit)
-    return [(similarity, event_id) for similarity, event_id in rows if not np.isnan(similarity)]
+        literal_column('embedding_vector').isnot(None), wanted).order_by(distance, model.id.desc())
+    return iter(rows.execution_options(yield_per=1000))
 
 
-def _best_in_python(model, wanted, query_embedding: list, limit: int) -> list:
-    """The closest of the wanted events as (similarity, id), read in chunks so memory stays flat as history grows"""
+def _ranked_in_python(model, wanted, query_embedding: list) -> Iterator:
+    """The wanted events as (similarity, id), closest first, read in chunks"""
     query_vector = np.array(query_embedding)
-    best: list = []
+    ranked: list = []
     rows = db.session.query(model.id, model.embedding).filter(
         model.embedding.isnot(None), wanted).execution_options(yield_per=1000)
     for event_id, embedding in rows:
@@ -54,12 +55,8 @@ def _best_in_python(model, wanted, query_embedding: list, limit: int) -> list:
         norms = np.linalg.norm(query_vector) * np.linalg.norm(vector) if vector.shape == query_vector.shape else 0
         if not norms:
             continue
-        similarity = float(np.dot(query_vector, vector) / norms)
-        if len(best) < limit:
-            heapq.heappush(best, (similarity, event_id))
-        else:
-            heapq.heappushpop(best, (similarity, event_id))
-    return best
+        ranked.append((float(np.dot(query_vector, vector) / norms), event_id))
+    return iter(sorted(ranked, reverse=True))
 
 
 def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, kinds=tuple(SEARCHED),
@@ -72,7 +69,7 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
     if limit < 1:
         return []
 
-    find_best = _best_in_database if len(query_embedding) == 384 and _has_vector_columns() else _best_in_python
+    rank = _ranked_in_database if len(query_embedding) == 384 and _has_vector_columns() else _ranked_in_python
     since = datetime.utcnow() - timedelta(hours=hours)
     results = []
     for kind, (result_type, column) in SEARCHED.items():
@@ -85,11 +82,21 @@ def semantic_search(query: str, limit: int = 20, min_similarity: float = 0.0, ki
             if kind != 'clipboard':
                 # The embedding may sit on an older event with the same text
                 wanted = column.in_(select(column).where(wanted))
-        best = {event_id: similarity for similarity, event_id in find_best(model, wanted, query_embedding, limit)
-                if similarity >= min_similarity}
-        # An event deleted since is left out
-        events = model.query.filter(model.id.in_(best)).all()
-        similarities = {getattr(event, column.key): best[event.id] for event in events}
+        ranked = rank(model, wanted, query_embedding)
+        # A text copied many times counts once, with its latest copy, or it would fill the whole result
+        events: list = []
+        similarities: dict = {}
+        while len(events) < limit:
+            part = {event_id: similarity for similarity, event_id in islice(ranked, 100) if similarity >= min_similarity}
+            if not part:
+                break
+            loaded = {event.id: event for event in model.query.filter(model.id.in_(part))}
+            for event_id, similarity in part.items():
+                # An event deleted since is left out
+                event = loaded.get(event_id)
+                if event and len(events) < limit and getattr(event, column.key) not in similarities:
+                    similarities[getattr(event, column.key)] = similarity
+                    events.append(event)
         if kind != 'clipboard':
             # One of the events with the same text has the embedding; show the latest of them
             # By time, not id: a shell may save its old commands to the history when it closes

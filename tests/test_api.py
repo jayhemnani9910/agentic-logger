@@ -1045,3 +1045,23 @@ def test_the_clipboard_list_is_filtered_by_all_the_card_shows(app, client):
             assert client.get(f'/api/clipboard?search={word}').get_json()['pagination']['total'] == count, word
         db.session.delete(copy)
         db.session.commit()
+
+
+def test_a_text_copied_often_counts_once_in_the_search_by_meaning(app, client, monkeypatch):
+    import search
+    from extensions import db
+    from models_extended import ClipboardEvent
+
+    monkeypatch.setattr(search.embedder, 'generate_embedding', lambda text: [1.0, 0.0, 0.0])
+    with app.app_context():
+        copies = [ClipboardEvent(content_type='text', raw_content=text, embedding=embedding) for text, embedding in
+                  [('often copied', [1.0, 0.0, 0.0])] * 120 + [('copied once', [0.9, 0.1, 0.0])]]
+        db.session.add_all(copies)
+        db.session.commit()
+        latest = max(copy.id for copy in copies[:-1])
+        found = client.post('/api/search/semantic', json={'query': 'x', 'limit': 2}).get_json()['results']
+        assert [result['event']['content'] for result in found] == ['often copied', 'copied once']
+        assert found[0]['event']['id'] == latest
+        for copy in copies:
+            db.session.delete(copy)
+        db.session.commit()
