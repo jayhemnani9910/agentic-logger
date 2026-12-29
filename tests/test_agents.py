@@ -2041,7 +2041,7 @@ def test_a_busy_program_at_the_start_does_not_turn_copies_off(monkeypatch):
     ('ASIA PACIFIC 2026 results', False), ('Alzamiento de 1936', False), ('npm_config_registry', False), ('pypi-package', False),
     ('they} say (hey) keyboard', False), ('return (ex, ey)\nreturn 5', False), ('grid[ey][ex]==2', False),
     ('ey Jonathan broke the build', False), ('Alza 3,5% en alquileres, AlzaPlus+', False), ('AKTA OSOBOWE', False),
-    ('ghp_ Personal access token, github_pat_ fine-grained, glpat- GitLab', False), ('if sk_test_mode: pass', False), ('commit 3f2a9bc81d7e4f60a1b2c3d4e5f60718293a4b5c', False), ('sk-learn and hf_hub', False),
+    ('ghp_ Personal access token, github_pat_ fine-grained, glpat- GitLab', False), ('if sk_test_mode: pass', False), ('pip install ghp_import', False), ('commit 3f2a9bc81d7e4f60a1b2c3d4e5f60718293a4b5c', False), ('sk-learn and hf_hub', False),
 ])
 def test_keys_in_pictures_are_hidden_also_when_misread(text, hidden):
     from agents.ocr_agent import filter_picture_text
@@ -2051,6 +2051,7 @@ def test_keys_in_pictures_are_hidden_also_when_misread(text, hidden):
 @pytest.mark.parametrize('text, kind', [
     ('[ERROR] disk full on server nine', 'text'), ('More functionality is planned for spring', 'text'),
     ('{"a": [1, 2]}', 'json'), ('function add(a, b) { return a + b }', 'code'), ('<script src="a.js"></script>', 'code'),
+    ('const next = function() { return 1 }', 'code'), ('{"cell": "import os"}', 'json'),
 ])
 def test_the_kind_of_a_copy_is_the_one_its_filter_finds(orchestrator, text, kind):
     from agents.clipboard_watcher import ClipboardEventExtractor

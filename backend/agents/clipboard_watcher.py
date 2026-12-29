@@ -265,8 +265,9 @@ class ClipboardEventExtractor:
 
     @staticmethod
     def is_code(content: str) -> bool:
-        return any(keyword in content.lower()
-                   for keyword in ('def ', 'class ', 'import ', 'function ', '<?php', '<%', '<script'))
+        return not ClipboardEventExtractor.is_json(content) and any(
+            keyword in content.lower()
+            for keyword in ('def ', 'class ', 'import ', 'function ', 'function(', '<?php', '<%', '<script'))
 
     @staticmethod
     def is_json(content: str) -> bool:

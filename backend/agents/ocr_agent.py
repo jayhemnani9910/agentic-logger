@@ -83,7 +83,7 @@ SENSITIVE_PATTERNS = [
 # In text read from a picture, long random keys have wrong letters and spaces in them, so how they begin must do, with
 # a digit or capital soon after, as pages about keys name the beginnings alone. A capital I may be read as l, 1 or |
 KEY_BEGINNINGS = re.compile(
-    r'\bgh[pousr]_(?:\w{2}|\s?(?=\S{0,9}\d)\S{6})|\bgithub\s?_?\s?pat_\s?(?=\w{0,12}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{8}|\bsk\s?-\s?(?:ant|proj)\s?-\s?\S'
+    r'\bgh[pousr]_\s?(?=\S{0,9}(?:\d|[a-z][A-Z]|[A-Z]{2}))(?:\S\s?){4}|\bgithub\s?_?\s?pat_\s?(?=\w{0,12}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{8}|\bsk\s?-\s?(?:ant|proj)\s?-\s?\S'
     r'|\bsk-[A-Za-z0-9]{16}|\bg\s?l\s?pat\s?-\s?(?!GitLab)(?=\S{0,15}(?:\d|[a-z][A-Z]|[A-Z]{2}))\S{6}'
     r'|\bAK[I1l|T]{1,2}A(?:[A-Z0-9]{6}|\s(?=[A-Z]{0,9}\d)[A-Z0-9]{6})|\bAS[I1l|]A[A-Z0-9]{8}|\bA[I1l|T]{1,2}za\s?[S5$]\s?[yYvV]'
     r'|\bey ?[J3})\]|] ?(?=\w{0,12}[A-Z0-9])\w{6}|\b[sr]k[_ ](?:[Ll]ive|[Tt]est)[_ ](?=\w{0,9}[A-Z0-9])\w{4}'

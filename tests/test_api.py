@@ -1017,3 +1017,17 @@ def test_the_first_request_after_a_database_restart_works(app, client):
     other.dispose()
     reply = client.post('/api/events', json={'event_type': 'after'})
     assert reply.status_code == 201, reply.get_json()
+
+
+def test_text_cut_inside_an_emoji_is_saved_and_searched(app, client):
+    from extensions import db
+    from models import Event
+
+    body = {'event_type': 'cut', 'message': 'lone \ud83d half 😀', 'metadata': {'part \ud83d': ['\ude00']}}
+    assert client.post('/api/events', json=body).status_code == 201
+    with app.app_context():
+        event = Event.query.filter_by(event_type='cut').one()
+        assert event.message == 'lone ? half 😀'
+        db.session.delete(event)
+        db.session.commit()
+    assert client.post('/api/search', json={'query': 'lone \ud83d'}).status_code == 200
