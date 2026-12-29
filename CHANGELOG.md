@@ -61,6 +61,10 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Captured commands were printed to the terminal.
 - Tags with stray quotes and brackets when the model wrote its list differently.
 - A slow answer to an older search replaced the newer one.
+- Commands of the same second could be listed in the wrong order, and an image got the time its text was read.
+- Commands of a zsh set up by its own first-run questions (`~/.histfile`) were not saved.
+- The install failed on Fedora (SELinux, uv without downloads) and on Arch without buildx.
+- Capture says at the start when images cannot be read, and so are not saved.
 
 ## [0.1.0] - 2026-11-09
 

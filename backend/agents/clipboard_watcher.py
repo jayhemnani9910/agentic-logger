@@ -200,11 +200,13 @@ class ClipboardWatcher:
     def _watch_loop(self):
         """Main watch loop"""
         while self.running:
+            began = time.monotonic()
             try:
                 self._check_clipboard()
             except Exception as e:
                 print(f"Error in clipboard watch loop: {e}")
-            self._stop_event.wait(self.check_interval)
+            # On a busy machine a check takes long; the next one is not put off for it, or short copies are missed
+            self._stop_event.wait(max(0.1, self.check_interval - (time.monotonic() - began)))
     
     def start(self):
         """Start watching clipboard"""
