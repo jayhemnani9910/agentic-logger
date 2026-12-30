@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 # A copy that offers any of these is treated as text, even if it also has an image
 TEXT_TARGETS = ('UTF8_STRING', 'STRING', 'TEXT', 'text/plain', 'text/plain;charset=utf-8')
 
+# As offered, the best first; saved as PNG
+IMAGE_TARGETS = ('image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/tiff')
+
 # --no-newline, or wl-paste adds one that was never copied
 READ_TEXT = {
     'xclip': ['xclip', '-selection', 'clipboard', '-o'],
@@ -33,6 +36,15 @@ MAX_SAVE_TRIES = 60
 
 # KeePassXC, Bitwarden and others add this to copies of passwords so clipboard history skips them
 PASSWORD_HINT = 'x-kde-passwordManagerHint'
+
+
+def image_target(targets: list) -> Optional[str]:
+    """The format to read a copied picture in, None when the copy is not a picture"""
+    # Office programs offer a picture of copied text too. An image viewer offers the path of its file as text
+    if any(target in targets for target in TEXT_TARGETS) and 'text/uri-list' not in targets:
+        return None
+    return next((target for target in IMAGE_TARGETS if target in targets), None)
+
 
 # Lines as in code: words like class, import and function are common in plain sentences too
 CODE = re.compile(r'''
@@ -143,15 +155,15 @@ class ClipboardWatcher:
         return targets.stdout.split() if targets.returncode == 0 else None
 
     def _read_clipboard_image(self, available: list) -> Optional[bytes]:
-        """Return PNG bytes when the clipboard holds an image and no text"""
-        if self.platform == 'xclip':
-            read_image = ['xclip', '-selection', 'clipboard', '-t', 'image/png', '-o']
-        elif self.platform == 'wl-clipboard':
-            read_image = ['wl-paste', '--type', 'image/png']
-        else:
+        """Return the image file the clipboard holds, if it is a picture"""
+        target = image_target(available)
+        if not target:
             return None
-
-        if 'image/png' not in available or any(target in available for target in TEXT_TARGETS):
+        if self.platform == 'xclip':
+            read_image = ['xclip', '-selection', 'clipboard', '-t', target, '-o']
+        elif self.platform == 'wl-clipboard':
+            read_image = ['wl-paste', '--type', target]
+        else:
             return None
 
         image = subprocess.run(read_image, capture_output=True, timeout=5)
@@ -166,8 +178,7 @@ class ClipboardWatcher:
                     return b''  # It ended, as when the desktop was started anew
                 self.wl_changes += len(lines)
             return b'%d' % self.wl_changes
-        if self.platform != 'xclip' or 'TIMESTAMP' not in targets or 'image/png' not in targets \
-                or any(target in targets for target in TEXT_TARGETS):
+        if self.platform != 'xclip' or 'TIMESTAMP' not in targets or not image_target(targets):
             return b''
         stamp = subprocess.run(['xclip', '-selection', 'clipboard', '-t', 'TIMESTAMP', '-o'], capture_output=True, timeout=2)
         # Some give 0 for all
@@ -193,7 +204,7 @@ class ClipboardWatcher:
                 return None
             content = self._read_clipboard(targets)
             # Something else was copied in between, maybe a password. The next check gets it
-            if content and sorted(self._list_targets() or []) != sorted(targets):
+            if sorted(self._list_targets() or []) != sorted(targets):
                 raise RuntimeError('it changed meanwhile')
             if content and self._hash(content['content']) in self.secret_hashes:
                 return None
@@ -213,8 +224,8 @@ class ClipboardWatcher:
                 'timestamp': datetime.utcnow()
             }
 
-        # wl-paste gives whatever there is, also a JPEG or a file of some other program
-        if self.platform == 'wl-clipboard' and not any(t in TEXT_TARGETS or t.startswith('text/') for t in targets):
+        # Both programs give whatever there is, also a GIF or a file of some other program
+        if self.platform in READ_TEXT and not any(t in TEXT_TARGETS or t.startswith('text/') for t in targets):
             return None
 
         if self.platform in READ_TEXT:

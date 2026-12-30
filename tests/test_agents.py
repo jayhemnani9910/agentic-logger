@@ -75,6 +75,9 @@ def test_credentials_are_filtered(text):
                                   'echo "$PW" | docker login -u me --password-stdin', 'echo  $PW | docker login --password-stdin',
                                   'printf "%s"  "$PW" | docker login --password-stdin',
                                   'cat pw.txt | docker login --password-stdin', 'docker login --password-stdin < pw.txt',
+                                  'echo `cat pw.txt` | docker login --password-stdin',
+                                  'echo "`cat pw.txt`" | docker login --password-stdin',
+                                  'docker login --password-stdin <<< "`cat pw.txt`"',
                                   'docker login --password-stdin <<< "$PW"', 'docker login --password-stdin ghcr.io <<< "$PW"',
                                   'echo "Logging in" && aws ecr get-login-password | docker login --password-stdin x',
                                   'echo "Logging in"; cat pw.txt | docker login -u me --password-stdin',
@@ -1067,13 +1070,40 @@ def test_x11_window_has_its_app_name_when_xprop_is_there(monkeypatch, has_xprop,
     assert activity_watcher.ActivityWatcher()._read_x11_window() == ('Unlock', app_name)
 
 
-def test_wayland_copy_without_text_is_not_saved_as_text(monkeypatch):
+@pytest.mark.parametrize('platform', ['xclip', 'wl-clipboard'])
+def test_a_copy_without_text_is_not_saved_as_text(monkeypatch, platform):
     from agents import clipboard_watcher
 
     watcher = clipboard_watcher.ClipboardWatcher()
-    watcher.platform = 'wl-clipboard'
+    watcher.platform = platform
     monkeypatch.setattr(clipboard_watcher.subprocess, 'run', lambda *a, **k: pytest.fail('read the copy'))
-    assert watcher._read_clipboard(['image/jpeg']) is None
+    assert watcher._read_clipboard(['image/gif']) is None
+
+
+@pytest.mark.parametrize('targets, read', [
+    (['image/jpeg', 'image/png', 'text/html'], 'image/png'), (['image/bmp', 'image/jpeg'], 'image/jpeg'),
+    (['image/png', 'text/uri-list', 'UTF8_STRING'], 'image/png'),  # An image viewer
+    (['image/png', 'text/html', 'UTF8_STRING'], None),  # Cells of a spreadsheet
+    (['text/uri-list', 'UTF8_STRING'], None)])  # A file manager
+def test_which_copies_are_pictures(targets, read):
+    from agents.clipboard_watcher import image_target
+    assert image_target(targets) == read
+
+
+@pytest.mark.parametrize('kind, mode', [('JPEG', 'RGB'), ('JPEG', 'CMYK'), ('WEBP', 'RGBA'), ('BMP', 'RGB'), ('TIFF', 'L')])
+def test_a_picture_in_another_format_is_saved_as_png(kind, mode):
+    import io
+    from PIL import Image
+    from agents.ocr_agent import OCRAgent
+
+    copied = io.BytesIO()
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Turned by a quarter, as phones do
+    Image.new(mode, (30, 20)).save(copied, kind, **({'exif': exif} if kind == 'JPEG' else {}))
+    png = OCRAgent._as_png(copied.getvalue())
+    with Image.open(io.BytesIO(png)) as image:
+        assert image.format == 'PNG' and image.size == ((20, 30) if kind == 'JPEG' else (30, 20))
+    assert OCRAgent._as_png(png) is png and OCRAgent._as_png(b'broken') == b'broken'
 
 
 def test_image_whose_event_was_never_saved_is_removed(app, orchestrator, tmp_path, monkeypatch):

@@ -68,7 +68,7 @@ fi
 
 # The autostart service may get here at the same time, and two installs at once break each other
 exec 9< backend/requirements.txt
-flock 9
+flock 9 || true  # Not every network drive can
 # First run, or requirements changed since the last install
 if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed ]; then
     echo "Installing capture dependencies (a few minutes the first time)..."

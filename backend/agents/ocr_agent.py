@@ -3,6 +3,7 @@ OCR Agent - Extract text from images
 """
 import errno
 import hashlib
+import io
 import os
 import re
 import subprocess
@@ -57,9 +58,9 @@ SENSITIVE_PATTERNS = [
         r"\bnet\s+user\s+\S{1,60}\s+[^\s/*]\S{0,100}\s+/add\b",
         r"\b(?:echo|printf)\s[^\n|]{0,300}\|\s*(?:sudo\s+(?:-\S{1,20}\s+){0,5}(?-i:-[a-zA-Z]{0,8}S)\b|(?:sudo\s+)?chpasswd\b)",
         # echo hunter2 | docker login --password-stdin, but not echo "$TOKEN" |
-        r"\b(?:echo|printf)\s(?!\s{0,9}(?:-\w{1,3}\s{1,9}|[\"']?%s(?:\\n)?[\"']?\s{1,9}){0,2}\"?\$)(?:(?!&&|;\s)[^\n|]){1,300}\|[^\n|]{0,300}"
+        r"\b(?:echo|printf)\s(?!\s{0,9}(?:-\w{1,3}\s{1,9}|[\"']?%s(?:\\n)?[\"']?\s{1,9}){0,2}\"?[$`])(?:(?!&&|;\s)[^\n|]){1,300}\|[^\n|]{0,300}"
         r"\s--pass(?:word|phrase)-(?:stdin|fd)\b",
-        r"\s--pass(?:word|phrase)-(?:stdin|fd)\b[^\n;&|]{0,300}<<<\s{0,5}(?:'[^\s']|\"?[^\s$\"'])",
+        r"\s--pass(?:word|phrase)-(?:stdin|fd)\b[^\n;&|]{0,300}<<<\s{0,5}(?:'[^\s']|\"?[^\s$`\"'])",
         r":_(?:authToken|auth|password)\s+[^\s$]",  # npm config set
         r"<(?:password|passwd|secret|token|api[_-]?key)>[^\s<$][^<]{0,300}</",  # XML, but not <password> in a usage text
         r"\b(?:contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|hasło)\s*[:=]\s*\S",
@@ -229,6 +230,7 @@ class OCRAgent:
                 'timestamp': datetime.utcnow()
             }
         
+        image_data = self._as_png(image_data)
         result = self.process_image(image_data)
         if result and result.get('success'):
             filtered_text = filter_picture_text(result['extracted_text'])
@@ -239,6 +241,22 @@ class OCRAgent:
                 result['image_path'] = None
         return result
     
+    @staticmethod
+    def _as_png(image_data: bytes) -> bytes:
+        """The picture as PNG, which its file name and the dashboard promise"""
+        if image_data.startswith(b'\x89PNG'):
+            return image_data
+        from PIL import Image, ImageOps
+        try:
+            with Image.open(io.BytesIO(image_data)) as image:
+                upright = ImageOps.exif_transpose(image)  # Photos say in a note which side is up; PNG viewers ignore it
+                png = io.BytesIO()
+                (upright.convert('RGB') if upright.mode in ('CMYK', 'YCbCr') else upright).save(png, 'PNG')
+                return png.getvalue()
+        except Exception as e:
+            print(f"   A copied picture could not be converted: {e}")
+            return image_data
+
     @staticmethod
     def _store_image(image_data: bytes) -> str:
         """Save an image to permanent storage and return its path"""
