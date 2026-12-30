@@ -84,7 +84,8 @@ class ClipboardWatcher:
         self.last_clipboard_content = ""
         self.last_hash = ""
         self.failed_hash = ""
-        self.skip_hashes: set[str] = set()  # Of copies marked by a password manager, and paths of copied pictures
+        self.secret_hashes: set[str] = set()  # Of the copies marked by a password manager
+        self.picture_path = ''  # Hash of the path offered with the picture copied last
         self.failures = 0
         # When the copy handled last was made, where the desktop tells
         self.seen_stamp = b''
@@ -197,7 +198,7 @@ class ClipboardWatcher:
                 # some offer it for one paste only
                 secret = self._read_clipboard(targets) if self.platform == 'xclip' else None
                 if secret:
-                    self.skip_hashes.add(self._hash(secret['content']))
+                    self.secret_hashes.add(self._hash(secret['content']))
                 return None
             # The program that offers a picture may have to pack it anew each time it is read
             copied_at = self._copied_at(targets)
@@ -210,9 +211,12 @@ class ClipboardWatcher:
             if content and content['type'] == 'image' and 'text/uri-list' in targets and self.platform == 'xclip':
                 # GNOME offers only the path of the file once the image viewer is closed, like a new copy
                 path = self._read_clipboard([target for target in targets if target in TEXT_TARGETS])
-                if path:
-                    self.skip_hashes.add(self._hash(path['content']))
-            if content and self._hash(content['content']) in self.skip_hashes:
+                self.picture_path = self._hash(path['content']) if path else ''
+            elif content and self._hash(content['content']) == self.picture_path:
+                return None
+            elif content:
+                self.picture_path = ''
+            if content and self._hash(content['content']) in self.secret_hashes:
                 return None
             return {**content, 'stamp': copied_at} if content else None
         except Exception as e:

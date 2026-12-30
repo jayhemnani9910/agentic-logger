@@ -119,6 +119,8 @@ def test_ordinary_text_is_kept(text):
                                   'echo hunter2 | docker login -u me --password-stdin',
                                   "printf '%s' 'hunter2' | podman login ghcr.io -u me --password-stdin",
                                   'echo -n hunter2 | gpg --batch --passphrase-fd 0 -d a.gpg',
+                                  'echo "Passw0rd$" | docker login -u me --password-stdin', 'echo "my\\$pass" | sudo -S ls',
+                                  'echo "$USER:hunter2" | sudo chpasswd', 'echo Passw0rd$ | sudo -S ls', 'echo "a\\"b" | sudo -S ls',
                                   'docker login -u me --password-stdin <<< "hunter2"',
                                   'docker login -u me --password-stdin ghcr.io <<< "hunter2"',
                                   'gpg --batch --passphrase-fd 0 -d a.gpg <<< hunter2',
@@ -2131,6 +2133,7 @@ def test_a_busy_program_at_the_start_does_not_turn_copies_off(monkeypatch):
     ('Personal access token\nghp_aB3dE5f67hI9KL ImN2pQ4rS6tUBVWOxY22A4', True),
     ('Your key AlzaSyB3dE5f67 hI9KLmN2pQ4rS6t', True), ('ey}hbGciOiJIUzI1NiJ9.ey}zdWIi', True), ('glpat -aB3dE5f67hI9', True),
     ('sk-ant -api03-aB3dE5f67', True), ('AK1A QWERTY2345', True), ('AKTIA3Z4LLJ4E2AA', True), ('gl pat - 8aSmUqTYMN', True), ('npm_r6d@FEMpYds', True), ('APLKEY=aB3dE5f67', True), ('sk_live_aB3d E5f6', True),
+    ('APl_KEY = MySecretValue', True),
     ('ASIA PACIFIC 2026 results', False), ('Alzamiento de 1936', False), ('npm_config_registry', False), ('pypi-package', False),
     ('they} say (hey) keyboard', False), ('return (ex, ey)\nreturn 5', False), ('grid[ey][ex]==2', False),
     ('ey Jonathan broke the build', False), ('Alza 3,5% en alquileres, AlzaPlus+', False), ('AKTA OSOBOWE', False),
@@ -2540,7 +2543,7 @@ def test_random_logins_and_keys_are_hidden_and_harmless_ones_kept():
         before = pick.choice(['', 'cd app && ', 'echo "Logging in"; ']) + pick.choice(['echo ', "printf '%s' "])
         for quoted in (f"'{password}$'", f'"{password}"'):
             assert filter_sensitive_content(f'{before}{quoted} | {tool}') == SENSITIVE_PLACEHOLDER, quoted
-        for harmless in ('"$PW"', '$PW', '"$(cat pw)"', '`cat pw`'):
+        for harmless in ('"$USER:$PW"', '"$PW"', '$PW', '"$(cat pw)"', '`cat pw`'):
             line = f'{before}{harmless} | {tool}'
             assert filter_sensitive_content(line) == line
 
@@ -2596,8 +2599,15 @@ def test_the_path_gnome_keeps_of_a_copied_picture_is_not_a_copy(monkeypatch, cop
     if copied_before:
         watcher._skip_current_copy()  # As when capture starts
     watcher._check_clipboard()
-    for text in ('file:///a.png', 'next'):  # The viewer is closed, then something else is copied
+    # The viewer is closed, something else is copied, then the path itself
+    for text in ('file:///a.png', 'next', 'file:///a.png'):
         offered.clear()
         offered['UTF8_STRING'] = text
         watcher._check_clipboard()
-    assert saved == ([] if copied_before else [b'\x89PNG']) + ['next']
+    assert saved == ([] if copied_before else [b'\x89PNG']) + ['next', 'file:///a.png']
+
+
+def test_zsh_opened_before_an_update_keeps_its_history_when_zshrc_is_loaded_again(hooked, tmp_path):
+    shown = run_shell(tmp_path, 'zsh', 'unfunction __agl_typed\nsource ~/.zshrc\necho after\nfc -l -1\nexit\n')
+    assert 'definition file not found' not in shown
+    assert 'echo after' in [c['command'] for c in hooked.read_new_commands()]

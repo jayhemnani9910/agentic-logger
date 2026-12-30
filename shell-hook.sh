@@ -39,11 +39,6 @@ if [[ $- == *i* && -z ${__agl_dir-} ]]; then
         autoload -Uz add-zsh-hook
         typeset -g __agl_line= __agl_command= __agl_start= __agl_pwd=
         # Each function starts with zsh's own options, whatever the user has set
-        # The line as typed: HIST_REDUCE_BLANKS takes the space in front away before preexec gets it
-        __agl_typed() {
-            emulate -L zsh
-            __agl_line=$1
-        }
         __agl_preexec() {
             emulate -L zsh
             __agl_command=$1
@@ -110,6 +105,12 @@ fi
 
 # Outside the part above, which runs once, because loading ~/.bashrc or ~/.zshrc again may set these anew
 if [[ $- == *i* && -n ${ZSH_VERSION-} ]]; then
+    # The line as typed: HIST_REDUCE_BLANKS takes the space in front away before preexec gets it. Set here, or a
+    # terminal opened before an update would look for it in vain
+    __agl_typed() {
+        emulate -L zsh
+        __agl_line=$1
+    }
     add-zsh-hook zshaddhistory __agl_typed
     add-zsh-hook preexec __agl_preexec
     add-zsh-hook zshexit __agl_exit
