@@ -31,6 +31,8 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Keyword search covers windows and commands, over all time.
 - A search with many matches says that it shows only the newest.
 - Semantic search scores every copy and hides weak matches in the dashboard.
+- Search by meaning covers windows and commands too, and stays fast on a long history. The database image is built with pgvector; back up before going back to an older version.
+- nginx serves the built dashboard instead of the development server.
 - Commands are saved with the time they ran.
 - `capture.sh` reads `.env`. `setup.sh` copies `.env.example`.
 - React 19, Flask 3.1, torch 2.16, sentence-transformers 6.3, Node 24, and other updates with security fixes.
