@@ -84,7 +84,7 @@ class ClipboardWatcher:
         self.last_clipboard_content = ""
         self.last_hash = ""
         self.failed_hash = ""
-        self.secret_hashes: set[str] = set()  # Of the copies marked by a password manager
+        self.skip_hashes: set[str] = set()  # Of copies marked by a password manager, and paths of copied pictures
         self.failures = 0
         # When the copy handled last was made, where the desktop tells
         self.seen_stamp = b''
@@ -167,7 +167,7 @@ class ClipboardWatcher:
             return None
 
         # An image viewer packs a photo of 50 megapixels for 6 s and more, and starts anew when asked again
-        image = subprocess.run(read_image, capture_output=True, timeout=30)
+        image = subprocess.run(read_image, capture_output=True, timeout=15)
         return image.stdout if image.returncode == 0 and image.stdout else None
 
     def _copied_at(self, targets: list) -> bytes:
@@ -197,7 +197,7 @@ class ClipboardWatcher:
                 # some offer it for one paste only
                 secret = self._read_clipboard(targets) if self.platform == 'xclip' else None
                 if secret:
-                    self.secret_hashes.add(self._hash(secret['content']))
+                    self.skip_hashes.add(self._hash(secret['content']))
                 return None
             # The program that offers a picture may have to pack it anew each time it is read
             copied_at = self._copied_at(targets)
@@ -207,7 +207,12 @@ class ClipboardWatcher:
             # Something else was copied in between, maybe a password. The next check gets it
             if sorted(self._list_targets() or []) != sorted(targets):
                 raise RuntimeError('it changed meanwhile')
-            if content and self._hash(content['content']) in self.secret_hashes:
+            if content and content['type'] == 'image' and 'text/uri-list' in targets and self.platform == 'xclip':
+                # GNOME offers only the path of the file once the image viewer is closed, like a new copy
+                path = self._read_clipboard([target for target in targets if target in TEXT_TARGETS])
+                if path:
+                    self.skip_hashes.add(self._hash(path['content']))
+            if content and self._hash(content['content']) in self.skip_hashes:
                 return None
             return {**content, 'stamp': copied_at} if content else None
         except Exception as e:

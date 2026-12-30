@@ -57,7 +57,7 @@ Everything else works without it. Copies of the last 30 days saved while Ollama 
 | What | How | Needs on Linux |
 |---|---|---|
 | Clipboard text | Checked once a second | `xclip` on X11 and GNOME, `wl-clipboard` on KDE, sway and other Wayland desktops. There capture reads each new copy, so one offered for a single paste (`wl-copy --paste-once`) is used up |
-| Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords | `tesseract-ocr` (Fedora: `tesseract` and `tesseract-osd`, Arch: `tesseract`, `tesseract-data-eng` and `tesseract-data-osd`; without `osd`, turned pictures are not read) |
+| Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords. GIF images are not saved. While a program hands over a photo of 50 megapixels or more, other copies can be missed, for up to 15 seconds | `tesseract-ocr` (Fedora: `tesseract` and `tesseract-osd`, Arch: `tesseract`, `tesseract-data-eng` and `tesseract-data-osd`; without `osd`, turned pictures are not read) |
 | Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
 | Active window on other Wayland desktops | Not supported yet | |
@@ -69,7 +69,7 @@ Shell history does not record exit codes, folders or durations. To save those to
 source /path/to/agentic-logger/shell-hook.sh
 ```
 
-The hook also saves every command right away, except one that replaces the shell, like `exec zsh`. With or without it, commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
+The hook also saves every command right away, except one that replaces the shell, like `exec zsh`. With or without it, commands that start with a space, or run while capture is paused, are never saved (without the hook there are two exceptions, below). In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
 Without the hook, exit codes show as unknown. After removing the hook, close its terminals and run `rm ~/.local/share/agentic_logger/shell/*.hook`, so the history is read again at once.
 Bash writes history only when a shell exits, so commands show up late, and those of a terminal that is still open when capture stops are not saved. To save each command right away, add this to `~/.bashrc`:
@@ -89,7 +89,8 @@ setopt INC_APPEND_HISTORY EXTENDED_HISTORY
 The times matter. When capture cannot tell whether a command is new, ran during a pause or was typed with a space, it leaves it out:
 
 - After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed. The terminal of a container that runs under your own user counts too.
-- A bash without times does not say which lines belong together, so of a command of several lines the indented ones are not saved.
+- A bash without times does not say which lines belong together, so of a command of several lines the indented ones are not saved. The other way round, only the lines that start with a space are left out of a command you typed with a space in front. The hook, or `HISTCONTROL=ignoreboth`, leaves out all of it.
+- zsh with `HIST_REDUCE_BLANKS` takes the space in front away before it writes the history, so set `HIST_IGNORE_SPACE` too, or use the hook.
 - When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. Use the hook there.
 - zsh with `SHARE_HISTORY` alone rewrites its history file when a terminal exits, and the last commands before that are not saved. Add `EXTENDED_HISTORY`, or use the hook.
 - A session about as long as the history limit (500 commands in plain bash, 1000 in Fedora or after zsh's first-run questions) is not saved when the shell writes it only at its exit. Save each command right away as above, or raise the limit.
@@ -120,7 +121,7 @@ Open any event and choose **Around this moment** to see what you copied, looked 
 > This tool records what you copy and the commands you run, and stores them unencrypted in a local database. Only run it on a machine you trust.
 
 - Nothing leaves your machine, unless you let an agent search it (see [docs/mcp.md](docs/mcp.md)). Summaries use your local Ollama, and embeddings run locally after a one-time model download.
-- Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password is **not** caught by it. In a copied picture a key can be misread so badly that it is not caught, and a picture that only seems to show a key may be left out. Copies that a password manager marks as secret (KeePassXC, Bitwarden and others do) are skipped on Linux, unless the password manager is closed within a second of the copy.
+- Text that looks like a credential, such as `password=...`, API tokens and private keys, is replaced with a placeholder before saving. The filter works on patterns, so a bare password is **not** caught by it, and neither are rare key formats or the password flags of less common tools. In a copied picture a key can be misread so badly that it is not caught, and a picture that only seems to show a key may be left out. Copies that a password manager marks as secret (KeePassXC, Bitwarden and others do) are skipped on Linux, unless the password manager is closed within a second of the copy.
 - Nothing is saved from windows with a word from `EXCLUDE_WINDOWS` in their title or app name, nor from private browser windows that say so in their title, as in Firefox (in about 30 languages) and Edge. Chrome may not say so, nor do extra windows such as Firefox's Page Info: pause capture first. This is about copies and window titles, not about commands typed in such a window: start those with a space (with the shell hook) or pause. It goes by the active window, so it needs window tracking to work on your desktop: on GNOME capture prints a warning when the extension stops answering. The window is checked every 5 seconds, so copies made in the few seconds after leaving such a window are skipped too, but one made while you only open it for a moment may be saved: pause capture for that.
 - Delete any event from its detail view. Its image file is removed by the capture process within a minute.
 - After the filter learns a new pattern, `./scrub.sh` lists saved events it would now catch, and `./scrub.sh --apply` replaces them, with their summaries, embeddings and images.

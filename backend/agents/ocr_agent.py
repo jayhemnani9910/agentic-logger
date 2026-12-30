@@ -19,6 +19,9 @@ IMAGE_DIR = os.path.expanduser(os.path.expandvars(
 # Name ending of an empty file next to an image whose event is not saved yet
 UNSAVED = '.unsaved'
 
+# The kinds of colour PNG knows; a picture in another one, as made for print, is converted
+PNG_MODES = ('1', 'L', 'LA', 'P', 'RGB', 'RGBA', 'I;16')
+
 # Window fields that go through the filter, as the copied text does
 WINDOW_FIELDS = ('window_title', 'application', 'url')
 
@@ -56,11 +59,10 @@ SENSITIVE_PATTERNS = [
         r"\bnmcli\b[^\n;&|]{0,300}\s(?:password|\S{0,60}\.psk)\s+[^\s$]",
         r"\bwpa_passphrase\s+\S{1,60}\s+[^\s$]",
         r"\bnet\s+user\s+\S{1,60}\s+[^\s/*]\S{0,100}\s+/add\b",
-        r"\b(?:echo|printf)\s[^\n|]{0,300}\|\s*(?:sudo\s+(?:-\S{1,20}\s+){0,5}(?-i:-[a-zA-Z]{0,8}S)\b|(?:sudo\s+)?chpasswd\b)",
-        # echo hunter2 | docker login --password-stdin, but not echo "$TOKEN" |
-        r"\b(?:echo|printf)\s(?!\s{0,9}(?:-\w{1,3}\s{1,9}|[\"']?%s(?:\\n)?[\"']?\s{1,9}){0,2}\"?[$`])(?:(?!&&|;\s)[^\n|]){1,300}\|[^\n|]{0,300}"
-        r"\s--pass(?:word|phrase)-(?:stdin|fd)\b",
-        r"\s--pass(?:word|phrase)-(?:stdin|fd)\b[^\n;&|]{0,300}<<<\s{0,5}(?:'[^\s']|\"?[^\s$`\"'])",
+        # echo hunter2 | docker login --password-stdin, but not echo "$TOKEN" | or an echo that only ends before it
+        r"\b(?:echo|printf)\s(?:'[^'\n]{0,200}'|\"[^\"$`\n]{0,200}\"|&(?!&)|[^\n|;&$`'\"]){1,300}\|(?:[^\n|]{0,300}\s--pass(?:word|phrase)-(?:stdin|fd)\b"
+        r"|\s*sudo\s+(?:-\S{1,20}\s+){0,5}(?-i:-[a-zA-Z]{0,8}S)\b|\s*(?:sudo\s+)?chpasswd\b)",
+        r"\s--pass(?:word|phrase)-(?:stdin|fd)\b[^\n;&|]{0,300}<<<\s{0,5}(?:'|\"?[^\s$`\"'])",
         r":_(?:authToken|auth|password)\s+[^\s$]",  # npm config set
         r"<(?:password|passwd|secret|token|api[_-]?key)>[^\s<$][^<]{0,300}</",  # XML, but not <password> in a usage text
         r"\b(?:contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|hasło)\s*[:=]\s*\S",
@@ -90,13 +92,12 @@ SENSITIVE_PATTERNS = [
 # In text read from a picture, long random keys have wrong letters and spaces in them, so how they begin must do, with
 # a digit or mixed capitals soon after, as pages about keys name the beginnings alone. A capital I may be read as l, 1 or |
 KEY_BEGINNINGS = re.compile(
-    r'\bgh[pousr]_\s?(?=\S{0,9}(?:\d|[a-z][A-Z]|[A-Z]{2}))(?:\S\s?){4}|\bgithub\s?_?\s?pat_\s?(?=\w{0,12}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{8}|\bsk\s?-\s?(?:ant|proj)\s?-(?=[\S ]{0,14}(?:\d|[a-z][A-Z]|[A-Z]{2}))\s?\S'
-    r'|\bsk-[A-Za-z0-9]{16}|\bg\s?l\s?pat\s?-\s?(?!GitLab)(?=\S{0,15}(?:\d|[a-z][A-Z]|[A-Z]{2}))\S{6}'
-    r'|\bAK[I1l|T]{1,2}A(?:[A-Z0-9]{6}|\s(?=[A-Z]{0,9}\d)[A-Z0-9]{6})|\bAS[I1l|]A[A-Z0-9]{8}|\bA[I1l|T]{1,2}za\s?[S5$]\s?[yYvV]'
-    r'|\bey(?: ?[J3] ?|[})\]|])(?=\w{0,12}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{6}|\b[sr]k[_ ](?:[Ll]ive|[Tt]est)[_ ](?=\w{0,9}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{4}'
-    r'|\bx[o0]{1,2}x[a-z]\s?-\s?\w{6}|\b[Nn]pm_(?=[a-z]{0,9}[A-Z0-9])\S{8}|\bhf_(?=[a-z]{0,9}[A-Z0-9])\S{8}'
-    r'|\bSG\.\s?(?:(?=\S{0,12}\d)[\w@-]{12}|\w{16})|\bpypi-Ag|\b(?:do[opr]_v1|whsec|shp(?:at|ca|pa|ss))_\w{6}|\bAGE-SECRET-KEY-1'
-    r'|\bAP[I1lL|][_-]?KEY\s*[=:]\s*\S{6}')
+    r'\b(?:gh[pousr]_|github\s?_?\s?pat_|sk\s?-\s?(?:ant|proj)\s?-|g\s?l\s?pat\s?-|[sr]k[_ ](?:[Ll]ive|[Tt]est)[_ ]|x[o0]{1,2}x[a-z]\s?-'
+    r'|npm_|hf_|SG\.|do[opr]_v1_|whsec_|shp(?:at|ca|pa|ss)_|AP[I1lL|][_-]?KEY\s*[=:])'
+    r'(?:\s?(?=\S{0,12}\d|\S{20})|(?=\S{0,12}(?:[a-z][A-Z]|[A-Z]{2})))\S{4}'
+    r'|\bey(?: ?[J3] ?|[})\]|])(?=\w{0,12}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{6}'
+    r'|\bsk-[A-Za-z0-9]{16}|\bA[KS][I1l|T]{1,2}A(?:[A-Z0-9]{8}|\s?(?=[A-Z]{0,9}\d)[A-Z0-9]{6})|\bA[I1l|T]{1,2}za\s?[S5$]\s?[yYvV]'
+    r'|\bpypi-Ag|\bAGE-SECRET-KEY-1')
 
 # 15 or 16 digits starting like a payment card, in one run or in the groups printed on it. Any of the spaces may be
 # missing, as in text read from a picture
@@ -211,25 +212,8 @@ class OCRAgent:
                 'timestamp': datetime.utcnow()
             }
     
-    def process_clipboard_image(self, image_data: Optional[bytes] = None) -> Optional[Dict[str, Any]]:
-        """
-        Process image from clipboard
-        Args:
-            image_data: Binary image data from clipboard
-        Returns:
-            Dict with extracted text and metadata
-        """
-        if image_data is None:
-            # Try to get image from clipboard
-            image_data = self._get_clipboard_image()
-        
-        if image_data is None:
-            return {
-                'success': False,
-                'error': 'No image data provided or found in clipboard',
-                'timestamp': datetime.utcnow()
-            }
-        
+    def process_clipboard_image(self, image_data: bytes) -> Optional[Dict[str, Any]]:
+        """Read, filter and store a copied picture"""
         image_data = self._as_png(image_data)
         result = self.process_image(image_data)
         if result and result.get('success'):
@@ -251,7 +235,7 @@ class OCRAgent:
             with Image.open(io.BytesIO(image_data)) as image:
                 upright = ImageOps.exif_transpose(image)  # Photos say in a note which side is up; PNG viewers ignore it
                 png = io.BytesIO()
-                (upright.convert('RGB') if upright.mode in ('CMYK', 'YCbCr') else upright).save(png, 'PNG')
+                (upright if upright.mode in PNG_MODES else upright.convert('RGB')).save(png, 'PNG')
                 return png.getvalue()
         except Exception as e:
             print(f"   A copied picture could not be converted: {e}")
@@ -280,34 +264,6 @@ class OCRAgent:
                 os.truncate(image_path, 0)  # Half a picture would take the space smaller ones still fit in
             raise
         return image_path
-
-    def _get_clipboard_image(self) -> Optional[bytes]:
-        """Get image data from system clipboard"""
-        try:
-            # Try xclip (X11)
-            result = subprocess.run(
-                ['xclip', '-selection', 'clipboard', '-t', 'image/png', '-o'],
-                capture_output=True,
-                timeout=5
-            )
-            if result.returncode == 0 and result.stdout:
-                return result.stdout
-        except (FileNotFoundError, subprocess.SubprocessError, OSError):
-            pass
-
-        try:
-            # Try wl-paste (Wayland)
-            result = subprocess.run(
-                ['wl-paste', '--type', 'image/png'],
-                capture_output=True,
-                timeout=5
-            )
-            if result.returncode == 0 and result.stdout:
-                return result.stdout
-        except (FileNotFoundError, subprocess.SubprocessError, OSError):
-            pass
-        
-        return None
 
 
 if __name__ == '__main__':

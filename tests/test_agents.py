@@ -1,4 +1,8 @@
+import io
 import os
+import random
+import string
+import subprocess
 import sys
 import shutil
 import time
@@ -6,9 +10,9 @@ from datetime import datetime
 
 import pytest
 
-from agents.clipboard_watcher import ClipboardEventExtractor
+from agents.clipboard_watcher import ClipboardEventExtractor, image_target
 from agents.command_logger import CommandLogger
-from agents.ocr_agent import SENSITIVE_PLACEHOLDER, filter_sensitive_content
+from agents.ocr_agent import SENSITIVE_PLACEHOLDER, OCRAgent, filter_picture_text, filter_sensitive_content
 
 
 @pytest.mark.parametrize('text', [
@@ -1086,7 +1090,6 @@ def test_a_copy_without_text_is_not_saved_as_text(monkeypatch, platform):
     (['image/png', 'text/html', 'UTF8_STRING'], None),  # Cells of a spreadsheet
     (['text/uri-list', 'UTF8_STRING'], None)])  # A file manager
 def test_which_copies_are_pictures(targets, read):
-    from agents.clipboard_watcher import image_target
     assert image_target(targets) == read
 
 
@@ -2135,7 +2138,6 @@ def test_a_busy_program_at_the_start_does_not_turn_copies_off(monkeypatch):
     ('sk_test_Fixture', False), ('if (ey) setError(err)', False), ('| ey | US_EAST |', False), ('set sk-proj-your-key or sk-ant-...', False), ('commit 3f2a9bc81d7e4f60a1b2c3d4e5f60718293a4b5c', False), ('sk-learn and hf_hub', False),
 ])
 def test_keys_in_pictures_are_hidden_also_when_misread(text, hidden):
-    from agents.ocr_agent import filter_picture_text
     assert (filter_picture_text(text) == SENSITIVE_PLACEHOLDER) == hidden
 
 
@@ -2523,3 +2525,79 @@ def test_commands_typed_with_a_space_are_left_out_without_the_hook_too():
     zsh = logger._parse_zsh_history([secret, 'ls', f': 1700000000:0;{secret}', ': 1700000001:0;echo a\\', '  b'])
     assert [command['command'] for command in bash] == ['ls', 'for i in 1; do\n  echo $i\ndone']
     assert [command['command'] for command in zsh] == ['ls', 'echo a\n  b']
+
+
+def test_random_logins_and_keys_are_hidden_and_harmless_ones_kept():
+    pick = random.Random(52)
+    letters = string.ascii_letters + string.digits
+
+    def word(length, more=''):
+        return ''.join(pick.choice(letters + more) for _ in range(length))
+
+    for _ in range(300):
+        password = word(12, '!@#%^*-_=+.,:?/&;|~')
+        tool = pick.choice(['docker login -u me --password-stdin', 'gpg --passphrase-fd 0 -d a.gpg', 'sudo -S ls', 'chpasswd'])
+        before = pick.choice(['', 'cd app && ', 'echo "Logging in"; ']) + pick.choice(['echo ', "printf '%s' "])
+        for quoted in (f"'{password}$'", f'"{password}"'):
+            assert filter_sensitive_content(f'{before}{quoted} | {tool}') == SENSITIVE_PLACEHOLDER, quoted
+        for harmless in ('"$PW"', '$PW', '"$(cat pw)"', '`cat pw`'):
+            line = f'{before}{harmless} | {tool}'
+            assert filter_sensitive_content(line) == line
+
+        key = pick.choice(['ghp_', 'gho_', 'sk-proj-', 'glpat-', 'AKIA', 'npm_', 'hf_', 'sk_live_', 'xoxb-'])
+        key += word(36).upper()[:16] if key == 'AKIA' else word(36) + '7'
+        misread = key[:len(key) - 6] + ' ' + key[len(key) - 6:]  # Text recognition puts spaces into long words
+        for text in (key, f'export X={key}', f'Your new key\n{misread}\nCopy it now'):
+            assert filter_picture_text(text) == SENSITIVE_PLACEHOLDER, text
+        assert filter_sensitive_content(f'deploy --token {word(12)}') == SENSITIVE_PLACEHOLDER
+
+
+def test_random_copies_are_a_picture_or_text_never_the_wrong_one():
+    from PIL import Image
+    pick = random.Random(52)
+    pictures, texts = ['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/tiff'], ['UTF8_STRING', 'STRING', 'text/plain']
+    for _ in range(300):
+        offered = pick.sample(pictures, pick.randint(0, 3)) + pick.sample(texts, pick.randint(0, 2)) + pick.sample(['TARGETS', 'image/gif', 'text/html'], 2)
+        pick.shuffle(offered)
+        target = image_target(offered)
+        is_picture = bool(set(offered) & set(pictures)) and not set(offered) & set(texts)
+        assert (target in offered) if is_picture else target is None, offered
+
+    for mode, kind in [('RGB', 'JPEG'), ('L', 'JPEG'), ('CMYK', 'JPEG'), ('RGBA', 'WEBP'), ('RGB', 'BMP'), ('P', 'BMP'), ('1', 'TIFF'),
+                       ('CMYK', 'TIFF'), ('LAB', 'TIFF'), ('F', 'TIFF'), ('RGBA', 'TIFF')]:
+        size, copied = (pick.randint(1, 300), pick.randint(1, 300)), io.BytesIO()
+        Image.new(mode, size).save(copied, kind)
+        with Image.open(io.BytesIO(OCRAgent._as_png(copied.getvalue()))) as saved:
+            assert (saved.format, saved.size) == ('PNG', size), (mode, kind)
+
+
+def test_hook_leaves_out_a_hidden_command_whose_space_zsh_takes_away(hooked, tmp_path):
+    run_shell(tmp_path, 'zsh', 'setopt HIST_REDUCE_BLANKS\n echo hidden\necho  shown\nexit\n')
+    assert [c['command'] for c in hooked.read_new_commands()] == ['setopt HIST_REDUCE_BLANKS', 'echo shown']
+
+
+@pytest.mark.parametrize('copied_before', [False, True])
+def test_the_path_gnome_keeps_of_a_copied_picture_is_not_a_copy(monkeypatch, copied_before):
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    viewer = {'image/png': b'\x89PNG', 'UTF8_STRING': 'file:///a.png', 'text/uri-list': 'file:///a.png'}
+    offered = {}
+
+    def fake_run(command, **kwargs):
+        target = command[command.index('-t') + 1] if '-t' in command else 'UTF8_STRING'
+        content = '\n'.join(offered) if target == 'TARGETS' else offered.get(target, '')
+        return subprocess.CompletedProcess(command, 0 if content else 1, content, '')
+
+    saved = []
+    watcher = ClipboardWatcher(on_change_callback=lambda copy: saved.append(copy['content']))
+    watcher.platform = 'xclip'
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    offered.update(viewer)
+    if copied_before:
+        watcher._skip_current_copy()  # As when capture starts
+    watcher._check_clipboard()
+    for text in ('file:///a.png', 'next'):  # The viewer is closed, then something else is copied
+        offered.clear()
+        offered['UTF8_STRING'] = text
+        watcher._check_clipboard()
+    assert saved == ([] if copied_before else [b'\x89PNG']) + ['next']
