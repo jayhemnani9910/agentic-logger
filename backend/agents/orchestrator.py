@@ -268,15 +268,19 @@ class EventOrchestrator:
 
     def _on_clipboard_event(self, clipboard_data: Dict[str, Any]):
         """Handle clipboard change event"""
+        if self.paused():
+            self.clipboard_watcher.leave_out(clipboard_data['content'])
+            return
         # When the check before this one was still in the pause, so may be the copy
-        resumed = max((ended for _, ended in self.past_pauses()), default=0)
-        if self.paused() or self.clipboard_watcher.previous_check < resumed:
+        if self.clipboard_watcher.previous_check < max((ended for _, ended in self.past_pauses()), default=0):
             return
         window = self.activity_watcher.get_current()
         # Many people copy and switch away before the clipboard is checked, which takes longer after a very big copy
         unchecked = time.time() - self.clipboard_watcher.previous_check
-        if any(map(is_excluded, [window, *self.activity_watcher.recently_seen(unchecked)])) \
-                or self.activity_watcher.missed_some(unchecked):
+        if any(map(is_excluded, [window, *self.activity_watcher.recently_seen(unchecked)])):
+            self.clipboard_watcher.leave_out(clipboard_data['content'])
+            return
+        if self.activity_watcher.missed_some(unchecked):
             return
         print(f"\n📋 Clipboard Event: {clipboard_data['type']}")
 

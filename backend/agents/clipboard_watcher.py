@@ -87,7 +87,7 @@ class ClipboardWatcher:
         self.last_clipboard_content = ""
         self.last_hash = ""
         self.failed_hash = ""
-        self.secret_hashes: set[str] = set()  # Of the copies marked by a password manager
+        self.left_out: set[str] = set()  # Hashes of copies marked by a password manager, made in a pause or in an excluded window
         self.picture_path = ''  # Hash of the path offered with the picture copied last
         self.last_type = ''  # Of the copy read last
         self.failures = 0
@@ -202,7 +202,7 @@ class ClipboardWatcher:
                 # some offer it for one paste only
                 secret = self._read_clipboard(targets) if self.platform == 'xclip' else None
                 if secret:
-                    self.secret_hashes.add(self._hash(secret['content']))
+                    self.left_out.add(self._hash(secret['content']))
                 return None
             # An old entry, maybe from a pause. Only a picture after a text may be new, as from a screenshot tool that
             # closes at once: one put back is packed anew, so it cannot be told by its content
@@ -227,8 +227,8 @@ class ClipboardWatcher:
             if content:
                 self.last_type = content['type']
                 if self.platform == 'wl-clipboard' and content['type'] == 'text' and self._marked_on_x(content['content']):
-                    self.secret_hashes.add(self._hash(content['content']))
-            if content and self._hash(content['content']) in self.secret_hashes:
+                    self.left_out.add(self._hash(content['content']))
+            if content and self._hash(content['content']) in self.left_out:
                 return None
             return {**content, 'stamp': copied_at} if content else None
         except Exception as e:
@@ -290,6 +290,10 @@ class ClipboardWatcher:
                 }
 
         return None
+
+    def leave_out(self, content):
+        """Clipboard managers put an old copy back once the program that made a newer one is closed: not as a new copy"""
+        self.left_out.add(self._hash(content))
 
     @staticmethod
     def _hash(content) -> str:

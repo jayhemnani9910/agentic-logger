@@ -2663,3 +2663,39 @@ def test_a_password_marked_only_for_x_programs_is_skipped_on_wayland(monkeypatch
     now['wayland'] = 'copied in a Wayland program since'
     watcher._check_clipboard()
     assert saved == ['copied in a Wayland program since']
+
+
+@pytest.mark.parametrize('why', ['pause', 'excluded window'])
+def test_a_copy_left_out_stays_out_when_a_clipboard_manager_puts_it_back(orchestrator, monkeypatch, tmp_path, why):
+    from agents import orchestrator as orchestrator_module
+
+    now = {'text': ''}
+    monkeypatch.setattr(orchestrator_module, 'PAUSE_FILE', str(tmp_path / 'paused'))
+    monkeypatch.setattr(orchestrator_module, 'EXCLUDE_WINDOWS', ['my bank'])
+    monkeypatch.setattr(orchestrator.activity_watcher, 'recently_seen', lambda seconds: [])
+    monkeypatch.setattr(orchestrator.activity_watcher, 'missed_some', lambda seconds: False)
+    window = {'window_title': 'Notes', 'application': 'editor'}
+    monkeypatch.setattr(orchestrator.activity_watcher, 'get_current', lambda: window)
+    watcher = orchestrator.clipboard_watcher
+    watcher.platform = 'xclip'
+    monkeypatch.setattr(watcher, '_list_targets', lambda: ['UTF8_STRING'])
+    monkeypatch.setattr(watcher, '_read_clipboard', lambda targets: {'type': 'text', 'content': now['text']})
+    saved = []
+    monkeypatch.setattr(orchestrator, '_process_text_event', lambda text, *rest: saved.append(text))
+
+    def copy(text):
+        now['text'] = text
+        watcher._check_clipboard()
+
+    copy('before')
+    if why == 'pause':
+        (tmp_path / 'paused').touch()
+        copy('private')
+        (tmp_path / 'paused').unlink()
+    else:
+        window['window_title'] = 'My Bank'
+        copy('private')
+        window['window_title'] = 'Notes'
+    for text in ('between', 'private', 'after', 'before'):
+        copy(text)
+    assert saved == ['before', 'between', 'after', 'before']
