@@ -88,7 +88,7 @@ def list_events():
 def get_event(event_id):
     """Get event by ID"""
     try:
-        event = Event.query.get(event_id)
+        event = db.session.get(Event, event_id)
         if not event:
             return jsonify({'error': 'Event not found'}), 404
         return jsonify(event.to_dict()), 200

@@ -570,7 +570,7 @@ def register_extended_routes(app):
     def get_clipboard_details(event_id):
         """Get full details of a clipboard event with all metadata parsed."""
         try:
-            event = ClipboardEvent.query.get(event_id)
+            event = db.session.get(ClipboardEvent, event_id)
             if not event:
                 return jsonify({'success': False, 'error': 'Event not found'}), 404
             
@@ -630,7 +630,7 @@ def register_extended_routes(app):
     def get_activity_details(event_id):
         """Get full details of an activity event with all metadata parsed."""
         try:
-            event = ActivityEvent.query.get(event_id)
+            event = db.session.get(ActivityEvent, event_id)
             if not event:
                 return jsonify({'success': False, 'error': 'Event not found'}), 404
             
@@ -669,7 +669,7 @@ def register_extended_routes(app):
     def get_command_details(event_id):
         """Get full details of a command event with all metadata parsed."""
         try:
-            event = CommandEvent.query.get(event_id)
+            event = db.session.get(CommandEvent, event_id)
             if not event:
                 return jsonify({'success': False, 'error': 'Event not found'}), 404
             
