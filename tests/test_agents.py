@@ -701,7 +701,9 @@ def write_rc(tmp_path, shell, before=''):
 
 
 def shell_env(tmp_path):
-    return {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'TERM': 'dumb', 'LANG': 'C.UTF-8'}
+    # Ubuntu's own zshrc may stop to ask about folder permissions, and eats the first key; this is its switch
+    return {'HOME': str(tmp_path), 'PATH': os.environ['PATH'], 'TERM': 'dumb', 'LANG': 'C.UTF-8',
+            'skip_global_compinit': '1'}
 
 
 def run_shell(tmp_path, shell, typed, before='', term='dumb'):
