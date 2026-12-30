@@ -1091,3 +1091,27 @@ def test_exact_search_shows_the_copied_text_and_the_command_filter_knows_the_fol
         for row in rows:
             db.session.delete(row)
         db.session.commit()
+
+
+def test_lists_are_filtered_by_words_as_shown_whatever_lies_between_them(app, client):
+    from extensions import db
+    from models_extended import ActivityEvent, ClipboardEvent, CommandEvent
+
+    text = 'Zoe Example\nOld\tDepot\u00a012b  50% off a_b'
+    rows = [ClipboardEvent(content_type='text', raw_content=text), CommandEvent(command=text),
+            ActivityEvent(window_title=text, application='editor')]
+    with app.app_context():
+        db.session.add_all(rows)
+        db.session.commit()
+        try:
+            for path in ('clipboard', 'commands', 'activity'):
+                cases = [('example old depot 12b', 1), ('oe exam', 1), ('depot example', 0), ('axb', 0)]
+                if db.engine.dialect.name == 'postgresql':  # SQLite knows no backslash before % and _
+                    cases += [('12b 50% off a_b', 1), ('50%f', 0), ('off_a', 0)]
+                for words, count in cases:
+                    reply = client.get(f'/api/{path}', query_string={'search': words}).get_json()
+                    assert reply['pagination']['total'] == count, (path, words)
+        finally:
+            for row in rows:
+                db.session.delete(row)
+            db.session.commit()

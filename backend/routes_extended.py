@@ -46,6 +46,11 @@ def _escape_like(s):
     return s.replace('\\', '\\\\').replace('%', r'\%').replace('_', r'\_')
 
 
+def _filter_pattern(s):
+    """The words of a list filter in their order. The lists show a line break or a tab between words as a space"""
+    return '%' + '%'.join(map(_escape_like, s.split())) + '%'
+
+
 def _content_flag(name):
     """SQL expression for a boolean in event_metadata's content section."""
     flag = cast(ClipboardEvent.event_metadata, JSONB)['content'][name].as_boolean()
@@ -198,12 +203,12 @@ def register_extended_routes(app):
             
             # Search in all that the card shows
             if search_text:
-                escaped = _escape_like(search_text)
+                pattern = _filter_pattern(search_text)
                 query = query.filter(
-                    (ClipboardEvent.raw_content.ilike(f'%{escaped}%')) |
-                    (ClipboardEvent.processed_summary.ilike(f'%{escaped}%')) |
-                    (ClipboardEvent.source_app.ilike(f'%{escaped}%')) |
-                    (ClipboardEvent.tags.ilike(f'%{escaped}%'))
+                    (ClipboardEvent.raw_content.ilike(pattern)) |
+                    (ClipboardEvent.processed_summary.ilike(pattern)) |
+                    (ClipboardEvent.source_app.ilike(pattern)) |
+                    (ClipboardEvent.tags.ilike(pattern))
                 )
 
             # App filter
@@ -303,11 +308,11 @@ def register_extended_routes(app):
 
             # Search in window title and URL
             if search_text:
-                escaped = _escape_like(search_text)
+                pattern = _filter_pattern(search_text)
                 query = query.filter(
-                    (ActivityEvent.window_title.ilike(f'%{escaped}%')) |
-                    (ActivityEvent.application.ilike(f'%{escaped}%')) |
-                    (ActivityEvent.url.ilike(f'%{escaped}%'))
+                    (ActivityEvent.window_title.ilike(pattern)) |
+                    (ActivityEvent.application.ilike(pattern)) |
+                    (ActivityEvent.url.ilike(pattern))
                 )
             
             total = query.count()
@@ -366,7 +371,7 @@ def register_extended_routes(app):
             
             # Search filter
             if search_cmd:
-                pattern = f'%{_escape_like(search_cmd)}%'
+                pattern = _filter_pattern(search_cmd)
                 query = query.filter(CommandEvent.command.ilike(pattern) | CommandEvent.working_directory.ilike(pattern))
             
             # Exit code filter
