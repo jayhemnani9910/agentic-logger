@@ -41,6 +41,11 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - `setup.sh` waits for the API and fails when it does not start.
 - `setup.sh` gives an existing database the password from `.env`, which may hold any character.
 - App names on X11 come from `xprop` (package `x11-utils`).
+- KDE and sway need `wl-clipboard`: `xclip` misses what Wayland programs copy there. GNOME and X11 keep `xclip`.
+- Commands typed with a space in front are left out, with and without the hook.
+- Autostart begins ten seconds after the login.
+- Copied pictures are saved as PNG, also when a program offers only JPEG, WebP, BMP or TIFF.
+- The list filters look at everything a card shows: app, tags and folder too, and words with a line break between them.
 
 ### Fixed
 
@@ -83,6 +88,18 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - `npm ci` failed after `./setup.sh`, because the dashboard container left `node_modules` to root.
 - Copies and windows were lost while the database was away; capture keeps them now and saves them when it is back.
 - Copies made while the embedding model was missing stayed out of semantic search until capture started again.
+- Copies from Wayland programs on KDE and sway were not saved.
+- A password came back without its mark when its manager closed or KDE's clipboard history put it back, and was saved. So was a copy made in a pause.
+- A copy made in a pause or in an excluded window could be saved when its program was slow to answer.
+- Keys and passwords in copied pictures were saved; many are recognised now, also when the text recognition misreads them.
+- PGP and PuTTY private keys, and passwords piped into a command, were saved.
+- A very big copy could stop capture for lack of memory.
+- A picture that did not fit on the disk took the last space on it.
+- A new copy could take minutes to show up in the search by meaning while Ollama was slow.
+- Without internet, the first search by meaning took minutes although the model was there.
+- Text cut inside an emoji was not saved.
+- On GNOME, closing an image viewer saved the path of the copied picture as a second copy.
+- Plain sentences were labelled as code.
 
 ## [0.1.0] - 2026-11-09
 
