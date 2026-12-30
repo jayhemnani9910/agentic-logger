@@ -78,6 +78,8 @@ def test_credentials_are_filtered(text):
                                   '-----BEGIN PGP PUBLIC KEY BLOCK-----',
                                   'echo "$PW" | docker login -u me --password-stdin', 'echo  $PW | docker login --password-stdin',
                                   'printf "%s"  "$PW" | docker login --password-stdin',
+                                  '- run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin',
+                                  'echo $env:CR_PAT | docker login ghcr.io -u me --password-stdin',
                                   'cat pw.txt | docker login --password-stdin', 'docker login --password-stdin < pw.txt',
                                   'echo `cat pw.txt` | docker login --password-stdin',
                                   'echo "`cat pw.txt`" | docker login --password-stdin',
@@ -2134,6 +2136,7 @@ def test_a_busy_program_at_the_start_does_not_turn_copies_off(monkeypatch):
     ('Your key AlzaSyB3dE5f67 hI9KLmN2pQ4rS6t', True), ('ey}hbGciOiJIUzI1NiJ9.ey}zdWIi', True), ('glpat -aB3dE5f67hI9', True),
     ('sk-ant -api03-aB3dE5f67', True), ('AK1A QWERTY2345', True), ('AKTIA3Z4LLJ4E2AA', True), ('gl pat - 8aSmUqTYMN', True), ('npm_r6d@FEMpYds', True), ('APLKEY=aB3dE5f67', True), ('sk_live_aB3d E5f6', True),
     ('APl_KEY = MySecretValue', True),
+    ('sk-proj-ts3 vpKaaBd', True), ('path = hf_hub_download(repo_id="bert")', False),
     ('ASIA PACIFIC 2026 results', False), ('Alzamiento de 1936', False), ('npm_config_registry', False), ('pypi-package', False),
     ('they} say (hey) keyboard', False), ('return (ex, ey)\nreturn 5', False), ('grid[ey][ex]==2', False),
     ('ey Jonathan broke the build', False), ('Alza 3,5% en alquileres, AlzaPlus+', False), ('AKTA OSOBOWE', False),
@@ -2543,7 +2546,7 @@ def test_random_logins_and_keys_are_hidden_and_harmless_ones_kept():
         before = pick.choice(['', 'cd app && ', 'echo "Logging in"; ']) + pick.choice(['echo ', "printf '%s' "])
         for quoted in (f"'{password}$'", f'"{password}"'):
             assert filter_sensitive_content(f'{before}{quoted} | {tool}') == SENSITIVE_PLACEHOLDER, quoted
-        for harmless in ('"$USER:$PW"', '"$PW"', '$PW', '"$(cat pw)"', '`cat pw`'):
+        for harmless in ('"$USER:$PW"', '"$PW"', '$PW', '"$(cat pw)"', '`cat pw`', '"$PW\\n"', '"${{ secrets.PW }}"', '$(cat $(ls pw))'):
             line = f'{before}{harmless} | {tool}'
             assert filter_sensitive_content(line) == line
 

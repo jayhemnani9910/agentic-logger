@@ -62,7 +62,7 @@ SENSITIVE_PATTERNS = [
         # echo hunter2 | docker login --password-stdin, but not when all it prints is a variable or what a command gives,
         # nor an echo that ends before the login
         r"\b(?:echo|printf)\s(?!\s{0,9}(?:(?:-\w{1,3}|[\"']?%s(?:\\n)?[\"']?)\s{1,9}){0,2}\"?(?:[\w.-]{1,60}:)?"
-        r"(?::?(?:\$\w{1,60}|\$\{[^}\n]{1,100}\}|\$\([^)\n]{1,200}\)|`[^`\n]{1,200}`)){1,3}\"?\s{0,9}\|)"
+        r"(?::?(?:\$(?:env:)?\w{1,60}|\$\{[^}\n]{1,100}\}{1,2}|\$\((?:[^()\n]|\([^()\n]{0,200}\)){1,200}\)|`[^`\n]{1,200}`)){1,3}(?:\\n)?\"?\s{0,9}\|)"
         r"(?:'[^'\n]{0,200}'|\"(?:\\.|[^\"\\\n]){0,200}\"|\\.|&(?!&)|[^\n|;&'\"\\]){1,300}\|(?:[^\n|]{0,300}\s--pass(?:word|phrase)-(?:stdin|fd)\b"
         r"|\s*sudo\s+(?:-\S{1,20}\s+){0,5}(?-i:-[a-zA-Z]{0,8}S)\b|\s*(?:sudo\s+)?chpasswd\b)",
         r"\s--pass(?:word|phrase)-(?:stdin|fd)\b[^\n;&|]{0,300}<<<\s{0,5}(?:'|\"?[^\s$`\"'])",
@@ -97,9 +97,9 @@ SENSITIVE_PATTERNS = [
 KEY_BEGINNINGS = re.compile(
     r'\b(?:gh[pousr]_|github\s?_?\s?pat_|sk\s?-\s?(?:ant|proj)\s?-|g\s?l\s?pat\s?-|[sr]k[_ ](?:[Ll]ive|[Tt]est)[_ ]|x[o0]{1,2}x[a-z]\s?-'
     r'|npm_|hf_|SG\.|do[opr]_v1_|whsec_|shp(?:at|ca|pa|ss)_)'
-    r'(?:\s?(?=\S{0,12}\d|\S{20})|(?=\S{0,12}(?:[a-z][A-Z]|[A-Z]{2})))\S{4}'
+    r'(?:\s?(?=\S{0,12}\d|[^\s_(=]{20})|(?=\S{0,12}(?:[a-z][A-Z]|[A-Z]{2})))(?:\S\s?){4}'
     r'|\bey(?: ?[J3] ?|[})\]|])(?=\w{0,12}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{6}'
-    r'|\bsk-[A-Za-z0-9]{16}|\bA[KS][I1l|T]{1,2}A(?:[A-Z0-9]{8}|\s?(?=[A-Z]{0,9}\d)[A-Z0-9]{6})|\bA[I1l|T]{1,2}za\s?[S5$]\s?[yYvV]'
+    r'|\bsk-[A-Za-z0-9]{16}|\bAK[I1l|T]{1,2}A[A-Z0-9]{6}|\bA[KS][I1l|T]{1,2}A(?:[A-Z0-9]{8}|\s?(?=[A-Z]{0,9}\d)[A-Z0-9]{6})|\bA[I1l|T]{1,2}za\s?[S5$]\s?[yYvV]'
     r'|\bAP[I1lL|][_-]?KEY\s*[=:]\s*\S{6}|\bpypi-Ag|\bAGE-SECRET-KEY-1')
 
 # 15 or 16 digits starting like a payment card, in one run or in the groups printed on it. Any of the spaces may be
