@@ -38,7 +38,7 @@ Capture runs on your machine, outside Docker, so it can see your desktop. Needs 
 
 The first run installs its dependencies, which takes a few minutes. Copy something, run a command, then open the dashboard.
 
-To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). `./capture.sh autostart off` undoes it.
+To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). Capture then begins about ten seconds after the login. `./capture.sh autostart off` undoes it.
 
 To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. To save the same text as in the pause or from a private window afterwards, copy something else first: the same copy twice in a row counts as one. A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. The same goes for the start of capture. On KDE and sway, copies made within ten seconds after a program you copied from hangs may be missed at any time. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
 
@@ -56,7 +56,7 @@ Everything else works without it. Copies of the last 30 days saved while Ollama 
 
 | What | How | Needs on Linux |
 |---|---|---|
-| Clipboard text | Checked once a second | `xclip` on X11 and GNOME, `wl-clipboard` on KDE, sway and other Wayland desktops. There capture reads each new copy, so one offered for a single paste (`wl-copy --paste-once`) is used up |
+| Clipboard text | Checked once a second | `xclip` on X11 and GNOME, `wl-clipboard` on KDE, sway and other Wayland desktops, with `xclip` too if your password manager is an X program (its mark is only seen there). On KDE, a text is missed when you close its program within a second. There capture reads each new copy, so one offered for a single paste (`wl-copy --paste-once`) is used up |
 | Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords. GIF images are not saved. While a program hands over a photo of 50 megapixels or more, other copies can be missed, for up to 15 seconds | `tesseract-ocr` (Fedora: `tesseract` and `tesseract-osd`, Arch: `tesseract`, `tesseract-data-eng` and `tesseract-data-osd`; without `osd`, turned pictures are not read) |
 | Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |

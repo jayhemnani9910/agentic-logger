@@ -36,6 +36,9 @@ After=graphical-session.target
 StartLimitIntervalSec=0
 
 [Service]
+# KDE puts the last copy of the day before on the clipboard a few seconds after the login. What is there when capture
+# starts is not saved
+ExecStartPre=/bin/sleep 10
 ExecStart=/bin/bash "$(escaped "${PWD//\$/\$\$}")/capture.sh"
 Environment="PATH=$(escaped "$PATH")"
 # The database may still be starting after a reboot, or a capture started by hand is still running
@@ -46,7 +49,7 @@ RestartSec=30
 WantedBy=graphical-session.target
 UNIT
                 systemctl --user daemon-reload
-                systemctl --user enable --now agentic-logger.service
+                systemctl --user enable --now --no-block agentic-logger.service
                 echo "Capture now starts when you log in. See it with: systemctl --user status agentic-logger" ;;
             off)
                 systemctl --user disable --now agentic-logger.service

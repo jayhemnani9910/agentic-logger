@@ -37,6 +37,9 @@ MAX_SAVE_TRIES = 60
 # KeePassXC, Bitwarden and others add this to copies of passwords so clipboard history skips them
 PASSWORD_HINT = 'x-kde-passwordManagerHint'
 
+# KDE's clipboard history adds this when it puts its last entry back, once the program that held the copy is closed
+PUT_BACK = 'application/x-kde-onlyReplaceEmpty'
+
 
 def image_target(targets: list) -> Optional[str]:
     """The format to read a copied picture in, None when the copy is not a picture"""
@@ -86,6 +89,7 @@ class ClipboardWatcher:
         self.failed_hash = ""
         self.secret_hashes: set[str] = set()  # Of the copies marked by a password manager
         self.picture_path = ''  # Hash of the path offered with the picture copied last
+        self.last_type = ''  # Of the copy read last
         self.failures = 0
         # When the copy handled last was made, where the desktop tells
         self.seen_stamp = b''
@@ -200,6 +204,10 @@ class ClipboardWatcher:
                 if secret:
                     self.secret_hashes.add(self._hash(secret['content']))
                 return None
+            # An old entry, maybe from a pause. Only a picture after a text may be new, as from a screenshot tool that
+            # closes at once: one put back is packed anew, so it cannot be told by its content
+            if PUT_BACK in targets and not (image_target(targets) and self.last_type == 'text'):
+                return None
             # The program that offers a picture may have to pack it anew each time it is read
             copied_at = self._copied_at(targets)
             if copied_at and copied_at == self.seen_stamp:
@@ -216,6 +224,10 @@ class ClipboardWatcher:
                 return None
             elif content:
                 self.picture_path = ''
+            if content:
+                self.last_type = content['type']
+                if self.platform == 'wl-clipboard' and content['type'] == 'text' and self._marked_on_x(content['content']):
+                    self.secret_hashes.add(self._hash(content['content']))
             if content and self._hash(content['content']) in self.secret_hashes:
                 return None
             return {**content, 'stamp': copied_at} if content else None
@@ -223,6 +235,20 @@ class ClipboardWatcher:
             print(f"Error reading clipboard: {e}")
             self.this_check = self.previous_check  # It saw nothing: the copy may be as old as the check before
             return None
+
+    @staticmethod
+    def _marked_on_x(text: str) -> bool:
+        """KDE drops the mark of a password manager that runs as an X program, but X programs like xclip still see it"""
+        if not os.environ.get('DISPLAY') or not shutil.which('xclip'):
+            return False
+        read = ['xclip', '-selection', 'clipboard', '-o']
+        try:
+            if PASSWORD_HINT not in subprocess.run([*read, '-t', 'TARGETS'], capture_output=True, timeout=2, text=True).stdout:
+                return False
+            # An older copy, when a Wayland program has copied since
+            return subprocess.run(read, capture_output=True, timeout=2).stdout == text.encode()
+        except subprocess.TimeoutExpired:
+            return False
 
     def _read_clipboard(self, targets: list) -> Optional[Dict[str, Any]]:
         """The current copy: its image, or its text"""

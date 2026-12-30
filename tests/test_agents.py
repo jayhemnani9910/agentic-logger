@@ -2614,3 +2614,52 @@ def test_zsh_opened_before_an_update_keeps_its_history_when_zshrc_is_loaded_agai
     shown = run_shell(tmp_path, 'zsh', 'unfunction __agl_typed\nsource ~/.zshrc\necho after\nfc -l -1\nexit\n')
     assert 'definition file not found' not in shown
     assert 'echo after' in [c['command'] for c in hooked.read_new_commands()]
+
+
+def test_an_old_entry_kde_puts_back_is_not_a_copy(monkeypatch):
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    put_back = 'application/x-kde-onlyReplaceEmpty'
+    offered = {}
+
+    def fake_run(command, **kwargs):
+        target = command[command.index('-t') + 1] if '-t' in command else 'UTF8_STRING'
+        content = '\n'.join(offered) if target == 'TARGETS' else offered.get(target, '')
+        return subprocess.CompletedProcess(command, 0 if content else 1, content, '')
+
+    saved = []
+    watcher = ClipboardWatcher(on_change_callback=lambda copy: saved.append(copy['content']))
+    watcher.platform = 'xclip'
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    for copy in ({'UTF8_STRING': 'from a pause', put_back: ''}, {'image/png': b'unknown', put_back: ''},
+                 {'UTF8_STRING': 'text'}, {'image/png': b'screenshot of a tool that closed', put_back: ''},
+                 {'image/png': b'picture'}, {'image/png': b'the same, packed anew', put_back: ''},
+                 {'UTF8_STRING': 'text', put_back: ''}, {'UTF8_STRING': 'picked from the history'}):
+        offered.clear()
+        offered.update(copy)
+        watcher._check_clipboard()
+    assert saved == ['text', b'screenshot of a tool that closed', b'picture', 'picked from the history']
+
+
+def test_a_password_marked_only_for_x_programs_is_skipped_on_wayland(monkeypatch):
+    from agents.clipboard_watcher import ClipboardWatcher
+
+    now = {'wayland': 'hunter2', 'x': 'hunter2'}
+
+    def fake_run(command, **kwargs):
+        if command[0] == 'wl-paste':
+            out = 'text/plain\n' if '--list-types' in command else now['wayland']
+        else:
+            out = 'UTF8_STRING\nx-kde-passwordManagerHint\n' if 'TARGETS' in command else now['x'].encode()
+        return subprocess.CompletedProcess(command, 0, out, '')
+
+    saved = []
+    watcher = ClipboardWatcher(on_change_callback=lambda copy: saved.append(copy['content']))
+    watcher.platform = 'wl-clipboard'
+    monkeypatch.setenv('DISPLAY', ':0')
+    monkeypatch.setattr(shutil, 'which', lambda name: name)
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    watcher._check_clipboard()
+    now['wayland'] = 'copied in a Wayland program since'
+    watcher._check_clipboard()
+    assert saved == ['copied in a Wayland program since']
