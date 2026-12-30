@@ -45,7 +45,6 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - App names on X11 come from `xprop` (package `x11-utils`).
 - KDE and sway need `wl-clipboard`: `xclip` misses what Wayland programs copy there. GNOME and X11 keep `xclip`.
 - Commands typed with a space in front are left out, with and without the hook.
-- Autostart begins ten seconds after the login.
 - Copied pictures are saved as PNG, also when a program offers only JPEG, WebP, BMP or TIFF.
 - The list filters look at everything a card shows: app, tags and folder too, and words with a line break between them.
 
@@ -55,15 +54,11 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - The API answered to any Host name, so a web page could read it through DNS rebinding.
 - Copied images were readable by other users.
 - A failed save lost the copy, and stopping capture could lose the last commands.
-- Commands from the seconds before a pause were lost, and the window open after a resume was missing.
 - Changing `POSTGRES_PASSWORD` while capture runs lost what came after it.
 - No copy was saved until the next start when the program holding the clipboard was busy while capture started.
 - Stopping capture could end in "core dumped" while the search model was at work.
-- After loading `~/.bashrc` again, the shell hook could save failed commands as exit code 0.
 - Copies whose summary or tags failed while Ollama had trouble stayed without them until capture was restarted.
 - Long links and folder names made the dashboard wider than the window.
-- With a shell history without times, a command typed while a resume waited could be saved.
-- Commands typed during a pause could be saved when their terminal was closed after it. Commands without a time that may be from a pause are now left out; the README says how to have times.
 - What was copied while a big picture was read was lost, and a picture was fetched again every second.
 - Filtered credentials were labelled as JSON.
 - Times were sent without a time zone.
@@ -91,8 +86,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Copies and windows were lost while the database was away; capture keeps them now and saves them when it is back.
 - Copies made while the embedding model was missing stayed out of semantic search until capture started again.
 - Copies from Wayland programs on KDE and sway were not saved.
-- A password came back without its mark when its manager closed or KDE's clipboard history put it back, and was saved. So was a copy made in a pause.
-- A copy made in a pause or in an excluded window could be saved when its program was slow to answer.
+- A password came back without its mark when its manager closed or KDE's clipboard history put it back, and was saved.
 - Keys and passwords in copied pictures were saved; many are recognised now, also when the text recognition misreads them.
 - PGP and PuTTY private keys, and passwords piped into a command, were saved.
 - A very big copy could stop capture for lack of memory.

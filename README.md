@@ -40,9 +40,7 @@ The first run installs its dependencies, which takes a few minutes. Copy somethi
 
 To start capture by itself whenever you log in, run `./capture.sh autostart on` (needs systemd and a desktop that starts `graphical-session.target`, such as GNOME or KDE). Capture then begins about ten seconds after the login. `./capture.sh autostart off` undoes it.
 
-To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied or opened in between is saved, except the window that is still open when capture goes on, and a pause lasts across restarts. What you copied in the pause or in an excluded window stays unsaved until capture is started again, also when you copy the same text once more later: clipboard managers put old copies back by themselves. A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. The same goes for the start of capture. On KDE and sway, copies made within ten seconds after a program you copied from hangs may be missed at any time. Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again. Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
-
-While a copied text of several megabytes is checked for passwords, about a second per megabyte, other copies can be missed.
+To stop saving for a while, for example before typing a password, run `./capture.sh pause`, and `./capture.sh resume` after (it waits a few seconds, so anything copied during the pause stays unsaved). Nothing copied, opened or run in between is saved, and a pause lasts across restarts. The edges are under [Known limits](#known-limits).
 
 For summaries and tags, install [Ollama](https://ollama.com) and pull the default model:
 
@@ -56,8 +54,8 @@ Everything else works without it. Copies of the last 30 days saved while Ollama 
 
 | What | How | Needs on Linux |
 |---|---|---|
-| Clipboard text | Checked once a second | `xclip` on X11 and GNOME, `wl-clipboard` on KDE, sway and other Wayland desktops, with `xclip` too if your password manager is an X program (its mark is only seen there). On KDE, a text is missed when you close its program within a second. There capture reads each new copy, so one offered for a single paste (`wl-copy --paste-once`) is used up. On Xfce, the clipboard manager puts the last text back when you close an image viewer you copied a picture from, so that text is listed once more |
-| Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords. GIF images are not saved. While a program hands over a photo of 50 megapixels or more, other copies can be missed, for up to 15 seconds. On X11, a picture copied from a Java program such as ImageJ keeps that program busy until you copy something else | `tesseract-ocr` (Fedora: `tesseract` and `tesseract-osd`, Arch: `tesseract`, `tesseract-data-eng` and `tesseract-data-osd`; without `osd`, turned pictures are not read) |
+| Clipboard text | Checked once a second | `xclip` on X11 and GNOME, `wl-clipboard` on KDE, sway and other Wayland desktops, with `xclip` too if your password manager is an X program (its mark is only seen there) |
+| Copied images | Text read with OCR, image kept on disk and shown in the dashboard. An image that cannot be read is not saved, because it cannot be checked for passwords | `tesseract-ocr` (Fedora: `tesseract` and `tesseract-osd`, Arch: `tesseract`, `tesseract-data-eng` and `tesseract-data-osd`; without `osd`, turned pictures are not read) |
 | Active window on X11 | Checked every 5 seconds | `xdotool`, and `xprop` (package `x11-utils`) for the app name |
 | Active window on GNOME Wayland | Checked every 5 seconds | The [Window Calls](https://extensions.gnome.org/) GNOME extension |
 | Active window on other Wayland desktops | Not supported yet | |
@@ -69,7 +67,7 @@ Shell history does not record exit codes, folders or durations. To save those to
 source /path/to/agentic-logger/shell-hook.sh
 ```
 
-The hook also saves every command right away, except one that replaces the shell, like `exec zsh`. With or without it, commands that start with a space, or run while capture is paused, are never saved (without the hook there are two exceptions, below). In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
+The hook also saves every command right away, except one that replaces the shell, like `exec zsh`. With or without it, commands that start with a space, or run while capture is paused, are never saved (without the hook there are two exceptions, under [Known limits](#known-limits)). In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
 Without the hook, exit codes show as unknown. After removing the hook, close its terminals and run `rm ~/.local/share/agentic_logger/shell/*.hook`, so the history is read again at once.
 Bash writes history only when a shell exits, so commands show up late, and those of a terminal that is still open when capture stops are not saved. To save each command right away, add this to `~/.bashrc`:
@@ -86,14 +84,7 @@ HISTFILE=~/.zsh_history HISTSIZE=1000 SAVEHIST=1000  # Without these zsh keeps n
 setopt INC_APPEND_HISTORY EXTENDED_HISTORY
 ```
 
-The times matter. When capture cannot tell whether a command is new, ran during a pause or was typed with a space, it leaves it out:
-
-- After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed. The terminal of a container that runs under your own user counts too.
-- A bash without times does not say which lines belong together, so of a command of several lines the indented ones are not saved. The other way round, only the lines that start with a space are left out of a command you typed with a space in front. The hook, or `HISTCONTROL=ignoreboth`, leaves out all of it.
-- zsh with `HIST_REDUCE_BLANKS` takes the space in front away before it writes the history, so set `HIST_IGNORE_SPACE` too, or use the hook.
-- When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. With the `~/.zshrc` that zsh suggests on Debian (`histignorealldups`) that was a quarter of the commands in a test. Use the hook there.
-- zsh with `SHARE_HISTORY` alone rewrites its history file when a terminal exits, and the last commands before that are not saved. Add `EXTENDED_HISTORY`, or use the hook.
-- A session about as long as the history limit (500 commands in plain bash, 1000 in Fedora or after zsh's first-run questions) is not saved when the shell writes it only at its exit. Save each command right away as above, or raise the limit.
+The times matter: a command that may be from a pause, or typed with a space, is left out when they are missing. What else the history cannot tell is under [Known limits](#known-limits); the hook has none of these gaps.
 
 ## How it works
 
@@ -126,6 +117,36 @@ Open any event and choose **Around this moment** to see what you copied, looked 
 - Delete any event from its detail view. Its image file is removed by the capture process within a minute.
 - After the filter learns a new pattern, `./scrub.sh` lists saved events it would now catch, and `./scrub.sh --apply` replaces them, with their summaries, embeddings and images.
 - All ports are published on `127.0.0.1` only, and the API answers only to `localhost` and `127.0.0.1`, so a web page cannot reach it through DNS rebinding. The API has no login, so do not expose it to a network.
+
+## Known limits
+
+**Pause and excluded windows**
+
+- The window that is still open when capture goes on is saved.
+- What you copied in a pause or in an excluded window stays unsaved until capture is started again, also when you copy the same text once more later: clipboard managers put old copies back by themselves.
+- A copy made within two seconds after a resume may be left out too, and so may the first one after it if the program you copied from in the pause hangs or answers slowly. The same goes for the start of capture.
+- Firefox marks copies from its private windows as secret, like a password manager does, so on X11 and GNOME those stay unsaved until capture is started again.
+- Shell commands typed during a pause are never saved, also when the shell writes them to its history later.
+
+**Clipboard**
+
+- While a copied text of several megabytes is checked for passwords, about a second per megabyte, other copies can be missed. The same goes, for up to 15 seconds, while a program hands over a photo of 50 megapixels or more.
+- GIF images are not saved.
+- On KDE and sway, copies made within ten seconds after a program you copied from hangs may be missed. Capture reads each new copy there, so one offered for a single paste (`wl-copy --paste-once`) is used up.
+- On KDE, a text is missed when you close its program within a second.
+- On Xfce, the clipboard manager puts the last text back when you close an image viewer you copied a picture from, so that text is listed once more.
+- On X11, a picture copied from a Java program such as ImageJ keeps that program busy until you copy something else.
+
+**Shell history without the hook**
+
+When capture cannot tell whether a command is new, ran during a pause or was typed with a space, it leaves it out:
+
+- After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed. The terminal of a container that runs under your own user counts too.
+- A bash without times does not say which lines belong together, so of a command of several lines the indented ones are not saved. The other way round, only the lines that start with a space are left out of a command you typed with a space in front. The hook, or `HISTCONTROL=ignoreboth`, leaves out all of it.
+- zsh with `HIST_REDUCE_BLANKS` takes the space in front away before it writes the history, so set `HIST_IGNORE_SPACE` too, or use the hook.
+- When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. With the `~/.zshrc` that zsh suggests on Debian (`histignorealldups`) that was a quarter of the commands in a test. Use the hook there.
+- zsh with `SHARE_HISTORY` alone rewrites its history file when a terminal exits, and the last commands before that are not saved. Add `EXTENDED_HISTORY`, or use the hook.
+- A session about as long as the history limit (500 commands in plain bash, 1000 in Fedora or after zsh's first-run questions) is not saved when the shell writes it only at its exit. Save each command right away as above, or raise the limit.
 
 ## Let an agent search it
 
