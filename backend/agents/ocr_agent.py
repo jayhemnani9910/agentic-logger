@@ -93,6 +93,27 @@ SENSITIVE_PATTERNS = [
     )
 ]
 
+# A secret that code only fetches is not in the text: password = input("Password: "), token: process.env.TOKEN,
+# KEY=$(pass show x). The value must be nothing but the fetch, with no name in it that has a digit (hunter2(old) may be
+# a password) and at most one quoted text, which names a secret. What follows it may not be a second value, as in: or "x"
+_NAMES = r'(?:password|passwd|passphrase|secret|token|(?:api|access|private|secret)[_-]?key|[_-]key|authorization)'
+_QUOTED = (r'["\'](?:(?:[a-z_-]{0,40}[_-])?' + _NAMES + r'|(?-i:[a-z]{1,20}(?:Token|Password|Secret|Key))|[a-z ]{0,40}\b' + _NAMES
+           + r'(?: [a-z ]{1,20})?\s?[:?]\s?)["\']')  # The last one is a question to the user, so it ends in : or ?
+_PLAIN = r'(?:[a-z_]{1,40}(?!\w)|(?=[a-z_]{1,40}\d)\w{1,41}(?=\()|(?<!\w)\d{1,3}(?!\w)|[\s.,=*|&<>+-])'
+_INSIDE = r'(?:' + _PLAIN + r'|\(' + _PLAIN + r'{0,20}\)){0,40}'
+_CALL = r'\(' + _INSIDE + r'(?:' + _QUOTED + _INSIDE + r'(?:""|\'\')?\s{0,9})?\)'
+_INDEX = r'\[(?:' + _INSIDE + r'|["\'][a-z_][a-z_. -]{0,40}["\'])\]'
+_COLON_AT_END = r':(?=\s?["\'])'  # "Password: "
+FETCHED = re.compile(
+    r'((?:pwd|pass|secret|token|key)[\w-]{0,60}["\']?\s{0,9})(?::=|[:=]{1,3})(\s{0,9}(?:'
+    r'(?:[a-z][a-z_.]{0,40}(?:\[[a-z_., \[\]]{0,40}\])?\s=\s)?'  # The type in password: str = Field()
+    r'(?:[a-z_]{1,40}(?:\??\.[a-z_]{1,40}){0,8}(?:' + _CALL + r'|' + _INDEX + r')(?:' + _CALL + r'|' + _INDEX + r'|\??\.[a-z_]{1,40}){0,8}'
+    r'|(?:process|import\.meta)\.env\.\w{1,60}|[a-z_]{1,40}(?:\??\.[a-z_]{1,40}){0,8}\??\.(?:[a-z_]{0,40}_)?' + _NAMES + r'(?!\w)'
+    r'|\$\{\{\s?[a-z_.-]{1,80}\s?\}\})'
+    r'(?=[ \t]{0,9}(?:[;,)\]}]{1,5}(?=\s|\Z)|\r?\n(?!\s{0,99}(?:[|?+.%:&]|or\b|if\b[^\n]{0,200}\belse\b))|\Z))'
+    r'|("?)\$\((?=[a-z][a-z0-9_./-]{0,60}[\s)])(?!(?:[^()\n]|\([^()\n]{0,200}\)){0,200}(?:\b(?:echo|printf)\b|<<))(?:[^()\n]|\([^()\n]{0,200}\)){1,200}\)\3(?=[\s;&|)]|\Z)))',
+    re.IGNORECASE)
+
 # In text read from a picture, long random keys have wrong letters and spaces in them, so how they begin must do, with
 # a digit or mixed capitals soon after, as pages about keys name the beginnings alone. A capital I may be read as l, 1 or |
 KEY_BEGINNINGS = re.compile(
@@ -124,9 +145,16 @@ def _has_card_number(text: str) -> bool:
     return False
 
 
+def _without_sign(fetch: re.Match) -> str:
+    """A fetched secret without the = or : that makes it look like one; all of it still goes through the patterns"""
+    value = fetch[2]
+    return f"{fetch[1]} {value if '$(' in value else re.sub(_COLON_AT_END, '', value)}"
+
+
 def filter_sensitive_content(text: str) -> str:
     """Replace the whole text when it looks like it holds a credential"""
     one_line = re.sub(r'\\\r?\n', ' ', text)  # A command split over lines with backslashes
+    one_line = FETCHED.sub(_without_sign, one_line)
     if any(pattern.search(one_line) for pattern in SENSITIVE_PATTERNS) or _has_card_number(text):
         return SENSITIVE_PLACEHOLDER
     return text

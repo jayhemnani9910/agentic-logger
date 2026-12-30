@@ -135,7 +135,7 @@ def test_more_credentials_are_replaced(text):
     assert filter_sensitive_content(text) == SENSITIVE_PLACEHOLDER
 
 
-@pytest.mark.parametrize('word', ['curl -u =', 'TOKEN_', 'redis-cli ', 'docker login ', 'docker ', 'a-', 'curl ', 'mysql ', 'login ', 'echo ', 'echo a|', 'printf -n %s ', 'openssl enc ', 'zip ', 'password is ', '4111 ', 'A_KEY_'])
+@pytest.mark.parametrize('word', ['curl -u =', 'TOKEN_', 'redis-cli ', 'docker login ', 'docker ', 'a-', 'curl ', 'mysql ', 'login ', 'echo ', 'echo a|', 'printf -n %s ', 'openssl enc ', 'zip ', 'password is ', '4111 ', 'A_KEY_', 'token=a(', 'token=a(a,', 'token=a.', 'token = ', 'key=$(', 'secret: a[b] = ', 'token=a(b(c) ', 'token=a(b1(c) '])
 def test_filter_is_fast_on_long_lines(word):
     started = time.process_time()
     filter_sensitive_content(word * (200_000 // len(word)))
@@ -2532,6 +2532,36 @@ def test_commands_typed_with_a_space_are_left_out_without_the_hook_too():
     zsh = logger._parse_zsh_history([secret, 'ls', f': 1700000000:0;{secret}', ': 1700000001:0;echo a\\', '  b'])
     assert [command['command'] for command in bash] == ['ls', 'for i in 1; do\n  echo $i\ndone']
     assert [command['command'] for command in zsh] == ['ls', 'echo a\n  b']
+
+
+@pytest.mark.parametrize('text', [
+    'password = input("Password: ")', 'password = getpass.getpass()', 'token = request.headers.get("Authorization")',
+    'token = os.environ["GITHUB_TOKEN"]', 'api_key = os.getenv("OPENAI_API_KEY")', "const token = localStorage.getItem('token')",
+    'const password = req.body.password', 'apiKey: process.env.API_KEY', 'password = data["password"]', 'token = generate_token(user)',
+    'export API_KEY=$(pass show api)', 'password: ${{ secrets.DB_PASSWORD }}', 'password: str = Field(min_length=8)',
+    "const token = localStorage.getItem('accessToken');", 'token := os.Getenv("API_TOKEN")', 'token = response.json()["access_token"]',
+    'connect(user=user, password=os.environ["DB_PASSWORD"])', 'token = str(uuid.uuid4())\nprint(user)', 'PGPASSWORD=$(pass show db) psql -h db',
+    'export API_KEY="$(pass show api)"', '{ apiKey: process.env.OPENAI, model }', 'password = data.get("password", "")', 'token = get_token()\n    if token is None:\n        return None',
+])
+def test_code_that_only_fetches_a_secret_is_kept(text):
+    assert filter_sensitive_content(text) == text
+    assert filter_sensitive_content(f'def login(user):\n    {text}\n\n    return user\n') != SENSITIVE_PLACEHOLDER
+
+
+@pytest.mark.parametrize('text', [
+    'password = os.getenv("X", "real-default")', 'password = os.getenv("DB_PASSWORD", "password")', 'token = os.getenv("API_TOKEN") or "hunter2"',
+    'const token = process.env.API_KEY || "hunter2"', 'const token = process.env.API_KEY\n  || "hunter2"', 'token = os.getenv("API_TOKEN") \\\n  or "hunter2"',
+    'password = getpass.getpass()  # hunter2', 'password = SecretStr("hunter2")', 'password = hash_password("correcthorse")',
+    'password = Field(default="hunter2")', 'token = login(user, password="hunter2")', 'token = Token(abc123def456)', 'token = client("sk-' + 'a1B2' * 8 + '")',
+    'password: hunter2(old)', 'password=hunter2[1]', 'password=abc(def', 'password=abc(d)ef', 'password=abc(d),ef', 'password = "input()"', 'password: "data[x]"',
+    'token: MTk4NjIyNDgz.Cl2FMQ.ZnCjm1XVW7vRze4b', 'password=correct.horse.battery', 'password: www.example.com', 'password: blue.monkey',
+    'API_KEY=$(echo hunter2)', 'API_KEY=$(base64 -d <<< aHVudGVyMg==)', 'API_KEY=$(curl -u me:hunter2 https://x)', 'API_KEY=$(pass show api)hunter2',
+    'password: ${{ secrets.PW || \'hunter2\' }}', 'PASSWORD=$PW', 'PASSWORD=$(', 'PASSWORD=$(G4#t&x)', 'password = input("Password: ") + "hunter2"',
+    'child.expect("Password: ")\nchild.sendline("hunter2")', 'if input("Password: ") == "hunter2": pass',
+    'password = input("Password: ")\nadmin_password = "hunter2"', 'password = str(12345678)', 'connect(password=get_password()\n  if ask else "hunter2")', 'password = SecretStr("winter home password")',
+])
+def test_a_secret_beside_a_fetch_stays_hidden(text):
+    assert filter_sensitive_content(text) == SENSITIVE_PLACEHOLDER
 
 
 def test_random_logins_and_keys_are_hidden_and_harmless_ones_kept():

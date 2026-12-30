@@ -96,6 +96,7 @@ After updating, run `./setup.sh` again: the containers have to be rebuilt.
 - Text cut inside an emoji was not saved.
 - On GNOME, closing an image viewer saved the path of the copied picture as a second copy.
 - Plain sentences were labelled as code.
+- Code that only fetches a secret, such as `password = getpass.getpass()` or `token: process.env.TOKEN`, hid the whole copy.
 
 ## [0.1.0] - 2026-11-09
 
