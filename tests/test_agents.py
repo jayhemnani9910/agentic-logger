@@ -69,6 +69,11 @@ def test_credentials_are_filtered(text):
                                   'mysql -p <password> shop', 'mysql -u root -p < dump.sql', 'your password is required', 'password is too short',
                                   'openssl enc -d -in a -pbkdf2', 'nmcli dev wifi list', 'x?signature=short',
                                   'zip -r a.zip b && ssh -P', 'sudo -S ls', 'the 7z -p flag asks for it',
+                                  '-----BEGIN PGP PUBLIC KEY BLOCK-----',
+                                  'echo "$PW" | docker login -u me --password-stdin', 'echo  $PW | docker login --password-stdin',
+                                  'printf "%s"  "$PW" | docker login --password-stdin',
+                                  'cat pw.txt | docker login --password-stdin', 'docker login --password-stdin < pw.txt',
+                                  'docker login --password-stdin <<< "$PW"',
                                   'see the login page, then run cp -p a b', 'aws configure set region eu-west-1'])
 def test_ordinary_text_is_kept(text):
     assert filter_sensitive_content(text) == text
@@ -98,12 +103,17 @@ def test_ordinary_text_is_kept(text):
                                   'whsec_' + 'a1B2' * 6, 'AGE-SECRET-KEY-1' + 'Q' * 58, '123456789:AA' + 'x' * 33,
                                   'https://hooks.slack.com/' + 'services/T0000/B0000/abc',
                                   'https://x.blob.core.windows.net/c?sv=1&sig=' + 'a1B2' * 6 + '%3D',
+                                  '-----BEGIN PGP PRIVATE KEY BLOCK-----',
+                                  'echo hunter2 | docker login -u me --password-stdin',
+                                  "printf '%s' 'hunter2' | podman login ghcr.io -u me --password-stdin",
+                                  'echo -n hunter2 | gpg --batch --passphrase-fd 0 -d a.gpg',
+                                  'docker login -u me --password-stdin <<< "hunter2"',
                                   'docker exec db mysql -u root -phunter2', 'curl -u me:pw https://x'])
 def test_more_credentials_are_replaced(text):
     assert filter_sensitive_content(text) == SENSITIVE_PLACEHOLDER
 
 
-@pytest.mark.parametrize('word', ['curl -u =', 'TOKEN_', 'redis-cli ', 'docker login ', 'docker ', 'a-', 'curl ', 'mysql ', 'login ', 'echo ', 'openssl enc ', 'zip ', 'password is ', '4111 ', 'A_KEY_'])
+@pytest.mark.parametrize('word', ['curl -u =', 'TOKEN_', 'redis-cli ', 'docker login ', 'docker ', 'a-', 'curl ', 'mysql ', 'login ', 'echo ', 'echo a|', 'printf -n %s ', 'openssl enc ', 'zip ', 'password is ', '4111 ', 'A_KEY_'])
 def test_filter_is_fast_on_long_lines(word):
     started = time.process_time()
     filter_sensitive_content(word * (200_000 // len(word)))
@@ -2410,3 +2420,15 @@ def test_a_copy_is_left_out_when_its_window_may_have_gone_unseen(orchestrator, m
     orchestrator.clipboard_watcher.previous_check = time.time() - unchecked
     orchestrator._on_clipboard_event({'type': 'text', 'content': 'a copy'})
     assert done == ['a copy'] * saved
+
+
+def test_only_the_start_of_a_big_copy_goes_to_the_search_model():
+    from types import SimpleNamespace
+    import numpy
+    from agents.llm_processor import LLMProcessor
+
+    given = []
+    processor = LLMProcessor()
+    processor.embedding_model = SimpleNamespace(encode=lambda texts: given.extend(texts) or numpy.array([[1.0]]))
+    assert processor.generate_embedding(' ' * 20_000 + 'start ' + 'x' * 1_000_000) == [1.0]
+    assert given[0].startswith('start x') and len(given[0]) == 10_000

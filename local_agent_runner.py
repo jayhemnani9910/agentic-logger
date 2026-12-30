@@ -29,7 +29,9 @@ def exclusions_lost(env_file: str) -> bool:
     if not os.path.exists(env_file):
         return False
     with open(env_file, encoding='utf-8', errors='replace') as f:
-        return any(line.error and re.match(r'\s*(export\s+)?EXCLUDE_WINDOWS\s*=', line.original.string)
+        # Another setting that misses a closing quote takes this line with it
+        return any(line.key != 'EXCLUDE_WINDOWS'
+                   and re.search(r'^\s*(export\s+)?EXCLUDE_WINDOWS\s*=', line.original.string, re.MULTILINE)
                    for line in parse_stream(f))
 
 
@@ -41,7 +43,8 @@ try:
         load_dotenv(os.path.join(ROOT, '.env'))
         if exclusions_lost(os.path.join(ROOT, '.env')):
             print("❌ The EXCLUDE_WINDOWS line in .env cannot be read, so those windows would be saved. "
-                  "Write it without quotes: EXCLUDE_WINDOWS=KeePassXC,My Bank")
+                  "Write it without quotes: EXCLUDE_WINDOWS=KeePassXC,My Bank "
+                  "and look for a quote left open in the lines above it")
             sys.exit(1)
 
     import psycopg2

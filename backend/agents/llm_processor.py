@@ -115,7 +115,8 @@ Summary:"""
                 if not self.embedding_model:
                     self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
             
-            return self.embedding_model.encode(texts).tolist()
+            # The model reads only the first 200 words or so, but splits up all it gets: gigabytes for a copy of 20 MB
+            return self.embedding_model.encode([text.lstrip()[:10_000] for text in texts]).tolist()
         except Exception as e:
             print(f"Error generating embedding: {e}")
             return None

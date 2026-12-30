@@ -226,6 +226,8 @@ def test_a_stop_swallowed_during_the_start_still_stops(monkeypatch, hangup):
 @pytest.mark.parametrize('line, lost', [
     ('EXCLUDE_WINDOWS="KeePassXC","My Bank"', True), ('EXCLUDE_WINDOWS=KeePassXC,"My Bank"', False),
     ('EXCLUDE_WINDOWS=\nEXCLUDE_WINDOWS="KeePassXC","My Bank"', True),
+    ('IMAGE_DIR="/pictures\nEXCLUDE_WINDOWS="KeePassXC,My Bank"', True),
+    ('EXCLUDE_WINDOWS=My Bank\nOLLAMA_URL="x"', False), ('EXCLUDE_WINDOWS="a,\nb"', False),
     ('EXCLUDE_WINDOWS=', False), ('# EXCLUDE_WINDOWS="a","b"', False)])
 def test_capture_does_not_start_when_the_windows_to_exclude_cannot_be_read(tmp_path, line, lost):
     env = tmp_path / '.env'

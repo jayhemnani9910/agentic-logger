@@ -56,6 +56,10 @@ SENSITIVE_PATTERNS = [
         r"\bwpa_passphrase\s+\S{1,60}\s+[^\s$]",
         r"\bnet\s+user\s+\S{1,60}\s+[^\s/*]\S{0,100}\s+/add\b",
         r"\b(?:echo|printf)\s[^\n|]{0,300}\|\s*(?:sudo\s+(?:-\S{1,20}\s+){0,5}(?-i:-[a-zA-Z]{0,8}S)\b|(?:sudo\s+)?chpasswd\b)",
+        # echo hunter2 | docker login --password-stdin, but not echo "$TOKEN" |
+        r"\b(?:echo|printf)\s(?!\s{0,9}(?:-\w{1,3}\s{1,9}|[\"']?%s(?:\\n)?[\"']?\s{1,9}){0,2}[\"']?\$)[^\n|]{1,300}\|[^\n|]{0,300}"
+        r"\s--pass(?:word|phrase)-(?:stdin|fd)\b",
+        r"\s--password-stdin\s{0,5}<<<\s{0,5}[\"']?[^\s$\"']",
         r":_(?:authToken|auth|password)\s+[^\s$]",  # npm config set
         r"<(?:password|passwd|secret|token|api[_-]?key)>[^\s<$][^<]{0,300}</",  # XML, but not <password> in a usage text
         r"\b(?:contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|hasło)\s*[:=]\s*\S",
@@ -63,7 +67,7 @@ SENSITIVE_PATTERNS = [
         r"\baws\s+configure\s+set\s+\S{0,60}(?:secret|token|key)\S{0,60}\s+[^\s$]",
         r"\bbearer\s+[a-z0-9._~+/-]{10,}",
         r"\bauthorization[\"']?\s*[:=]\s*[\"']?(?:basic|token|digest|apikey)\s+\S+",
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----",
         r"\b(credit card|ssn|social security)\b",
         r"\b(sk-[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{36}|github_pat_[a-z0-9_]{20,}|A[KS]IA[0-9A-Z]{16})\b",
         # Stripe, Slack, GitLab, Google, npm, Hugging Face, SendGrid, PyPI
