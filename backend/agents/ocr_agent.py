@@ -57,9 +57,9 @@ SENSITIVE_PATTERNS = [
         r"\bnet\s+user\s+\S{1,60}\s+[^\s/*]\S{0,100}\s+/add\b",
         r"\b(?:echo|printf)\s[^\n|]{0,300}\|\s*(?:sudo\s+(?:-\S{1,20}\s+){0,5}(?-i:-[a-zA-Z]{0,8}S)\b|(?:sudo\s+)?chpasswd\b)",
         # echo hunter2 | docker login --password-stdin, but not echo "$TOKEN" |
-        r"\b(?:echo|printf)\s(?!\s{0,9}(?:-\w{1,3}\s{1,9}|[\"']?%s(?:\\n)?[\"']?\s{1,9}){0,2}[\"']?\$)[^\n|]{1,300}\|[^\n|]{0,300}"
+        r"\b(?:echo|printf)\s(?!\s{0,9}(?:-\w{1,3}\s{1,9}|[\"']?%s(?:\\n)?[\"']?\s{1,9}){0,2}\"?\$)(?:(?!&&|;\s)[^\n|]){1,300}\|[^\n|]{0,300}"
         r"\s--pass(?:word|phrase)-(?:stdin|fd)\b",
-        r"\s--password-stdin\s{0,5}<<<\s{0,5}[\"']?[^\s$\"']",
+        r"\s--pass(?:word|phrase)-(?:stdin|fd)\b[^\n;&|]{0,300}<<<\s{0,5}(?:'[^\s']|\"?[^\s$\"'])",
         r":_(?:authToken|auth|password)\s+[^\s$]",  # npm config set
         r"<(?:password|passwd|secret|token|api[_-]?key)>[^\s<$][^<]{0,300}</",  # XML, but not <password> in a usage text
         r"\b(?:contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|hasło)\s*[:=]\s*\S",
@@ -102,6 +102,10 @@ CARD_NUMBER = re.compile(r'(?<![\w.-])(?:[2-6]\d{3}(?:(?: ?\d{4}){3}|(?:-\d{4}){
                          r'|3[47]\d{2}(?: ?\d{6} ?|-\d{6}-)\d{5})(?![\w-]|\.\d)')
 
 
+# A line of a key pasted into the terminal: a bash without the hook writes each line to its history like a command
+KEY_LINE = re.compile(r'(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z0-9+/=]{48,80}')
+
+
 def _has_card_number(text: str) -> bool:
     """True for a number with a valid card check digit (Luhn), so most other long numbers are kept"""
     for match in CARD_NUMBER.finditer(text):
@@ -117,6 +121,11 @@ def filter_sensitive_content(text: str) -> str:
     if any(pattern.search(one_line) for pattern in SENSITIVE_PATTERNS) or _has_card_number(text):
         return SENSITIVE_PLACEHOLDER
     return text
+
+
+def filter_command(command: str) -> str:
+    """The same for a shell command"""
+    return SENSITIVE_PLACEHOLDER if KEY_LINE.fullmatch(command) else filter_sensitive_content(command)
 
 
 def filter_picture_text(text: str) -> str:

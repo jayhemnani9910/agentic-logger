@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 # Messages go to stderr: stdout belongs to the protocol.
 if [ ! -x .venv-mcp/bin/python ] || [ requirements-mcp.txt -nt .venv-mcp/.installed ]; then
     {
+        PATH="$PATH:$HOME/.local/bin"  # Where uv installs itself; an agent started from the desktop does not look there
         if command -v uv; then
             [ -x .venv-mcp/bin/python ] || UV_PYTHON_DOWNLOADS=automatic UV_VENV_CLEAR=1 uv venv --python 3.11 .venv-mcp
             uv pip install --python .venv-mcp/bin/python -r requirements-mcp.txt

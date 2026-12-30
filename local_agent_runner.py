@@ -31,7 +31,7 @@ def exclusions_lost(env_file: str) -> bool:
     with open(env_file, encoding='utf-8', errors='replace') as f:
         # Another setting that misses a closing quote takes this line with it
         return any(line.key != 'EXCLUDE_WINDOWS'
-                   and re.search(r'^\s*(export\s+)?EXCLUDE_WINDOWS\s*=', line.original.string, re.MULTILINE)
+                   and re.search(r'^\s*(export\s+)?EXCLUDE_WINDOWS\s*[=:]', line.original.string, re.MULTILINE)
                    for line in parse_stream(f))
 
 

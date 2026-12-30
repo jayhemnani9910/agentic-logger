@@ -113,7 +113,11 @@ Summary:"""
             
             with self._embedding_lock:
                 if not self.embedding_model:
-                    self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
+                    try:
+                        # Without this it asks huggingface.co at each start, for minutes when there is no network
+                        self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2', local_files_only=True)
+                    except Exception:  # Not downloaded yet, or not all of it
+                        self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
             
             # The model reads only the first 200 words or so, but splits up all it gets: gigabytes for a copy of 20 MB
             return self.embedding_model.encode([text.lstrip()[:10_000] for text in texts]).tolist()

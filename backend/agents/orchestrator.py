@@ -17,7 +17,7 @@ from sqlalchemy.orm import aliased
 import images
 
 from agents.clipboard_watcher import ClipboardWatcher, ClipboardEventExtractor
-from agents.ocr_agent import OCRAgent, filter_sensitive_content, SENSITIVE_PLACEHOLDER, WINDOW_FIELDS
+from agents.ocr_agent import OCRAgent, filter_command, filter_sensitive_content, SENSITIVE_PLACEHOLDER, WINDOW_FIELDS
 from agents.activity_watcher import ActivityWatcher
 from agents.command_logger import CommandLogger
 from agents.llm_processor import LLMProcessor
@@ -588,7 +588,7 @@ class EventOrchestrator:
         started = command_data['timestamp'].replace(tzinfo=timezone.utc).timestamp()
         if self._in_a_pause(command_data.get('since', started), command_data.get('until', started)):
             return
-        command = filter_sensitive_content(command_data['command'])
+        command = filter_command(command_data['command'])
         print("\n💻 Command")
 
         self._save('command', CommandEvent(

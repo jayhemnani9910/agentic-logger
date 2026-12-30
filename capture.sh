@@ -38,11 +38,9 @@ StartLimitIntervalSec=0
 [Service]
 ExecStart=/bin/bash "$(escaped "${PWD//\$/\$\$}")/capture.sh"
 Environment="PATH=$(escaped "$PATH")"
-# The database may still be starting after a reboot
+# The database may still be starting after a reboot, or a capture started by hand is still running
 Restart=on-failure
 RestartSec=30
-# Another capture is running already
-RestartPreventExitStatus=75
 
 [Install]
 WantedBy=graphical-session.target
