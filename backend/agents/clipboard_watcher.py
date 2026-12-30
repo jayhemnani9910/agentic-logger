@@ -166,7 +166,8 @@ class ClipboardWatcher:
         else:
             return None
 
-        image = subprocess.run(read_image, capture_output=True, timeout=5)
+        # An image viewer packs a photo of 50 megapixels for 6 s and more, and starts anew when asked again
+        image = subprocess.run(read_image, capture_output=True, timeout=30)
         return image.stdout if image.returncode == 0 and image.stdout else None
 
     def _copied_at(self, targets: list) -> bytes:

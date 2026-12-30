@@ -69,7 +69,7 @@ Shell history does not record exit codes, folders or durations. To save those to
 source /path/to/agentic-logger/shell-hook.sh
 ```
 
-The hook also saves every command right away, except one that replaces the shell, like `exec zsh`. Commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
+The hook also saves every command right away, except one that replaces the shell, like `exec zsh`. With or without it, commands that start with a space, or run while capture is paused, are never saved. In bash, the same command twice in a row counts once if your history skips duplicates (`ignoredups`).
 
 Without the hook, exit codes show as unknown. After removing the hook, close its terminals and run `rm ~/.local/share/agentic_logger/shell/*.hook`, so the history is read again at once.
 Bash writes history only when a shell exits, so commands show up late, and those of a terminal that is still open when capture stops are not saved. To save each command right away, add this to `~/.bashrc`:
@@ -79,11 +79,17 @@ PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND%;}; }history -a"
 HISTTIMEFORMAT="%F %T "
 ```
 
-For zsh, `setopt INC_APPEND_HISTORY EXTENDED_HISTORY` in `~/.zshrc` does the same.
+For zsh, this in `~/.zshrc` does the same:
 
-The times matter. When capture cannot tell whether a command is new or ran during a pause, it leaves it out:
+```bash
+HISTFILE=~/.zsh_history HISTSIZE=1000 SAVEHIST=1000  # Without these zsh keeps no history. Leave out what you have set already
+setopt INC_APPEND_HISTORY EXTENDED_HISTORY
+```
+
+The times matter. When capture cannot tell whether a command is new, ran during a pause or was typed with a space, it leaves it out:
 
 - After a pause, commands without a time (and in bash those of several lines) are not saved from any terminal until those that were open during it are closed. The terminal of a container that runs under your own user counts too.
+- A bash without times does not say which lines belong together, so of a command of several lines the indented ones are not saved.
 - When a shell drops duplicates from its history file (`HIST_IGNORE_ALL_DUPS`, or `erasedups` with `history -w`), commands it writes in that moment are not saved. Use the hook there.
 - zsh with `SHARE_HISTORY` alone rewrites its history file when a terminal exits, and the last commands before that are not saved. Add `EXTENDED_HISTORY`, or use the hook.
 - A session about as long as the history limit (500 commands in plain bash, 1000 in Fedora or after zsh's first-run questions) is not saved when the shell writes it only at its exit. Save each command right away as above, or raise the limit.

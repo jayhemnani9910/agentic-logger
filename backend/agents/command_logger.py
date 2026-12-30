@@ -206,7 +206,10 @@ class CommandLogger:
                 entries.append((None, [line]))
 
         return [{'command': command, 'shell': 'bash', 'timestamp': timestamp}
-                for timestamp, command_lines in entries if (command := '\n'.join(command_lines).strip())]
+                for timestamp, command_lines in entries
+                # Typed with a space in front to keep it out of the history, whatever the shell is set to
+                if not ''.join(command_lines[:1]).startswith(' ')
+                if (command := '\n'.join(command_lines).strip())]
 
     def _parse_zsh_history(self, lines: list[str]) -> list[Dict[str, Any]]:
         """Parse zsh history lines (extended format, multi-line commands end lines with a backslash)"""
@@ -228,7 +231,7 @@ class CommandLogger:
             else:
                 command, timestamp = entry.removeprefix('\\') if entry.startswith('\\:') else entry, None
 
-            if command.strip():
+            if command.strip() and not command.startswith(' '):  # As in bash
                 commands.append({
                     'command': command.strip(),
                     'shell': 'zsh',

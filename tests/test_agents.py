@@ -2514,3 +2514,12 @@ def test_a_private_key_pasted_into_a_bash_without_the_hook_is_not_saved(app, orc
         assert rows[1].working_directory == folder
         CommandEvent.query.delete()
         db.session.commit()
+
+
+def test_commands_typed_with_a_space_are_left_out_without_the_hook_too():
+    logger = CommandLogger()
+    secret = ' mysql -u me hidden'
+    bash = logger._parse_bash_history([secret, 'ls', '#1700000000', secret, '#1700000001', 'for i in 1; do', '  echo $i', 'done', '#1700000002'])
+    zsh = logger._parse_zsh_history([secret, 'ls', f': 1700000000:0;{secret}', ': 1700000001:0;echo a\\', '  b'])
+    assert [command['command'] for command in bash] == ['ls', 'for i in 1; do\n  echo $i\ndone']
+    assert [command['command'] for command in zsh] == ['ls', 'echo a\n  b']
