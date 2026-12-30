@@ -95,10 +95,11 @@ SENSITIVE_PATTERNS = [
 # In text read from a picture, long random keys have wrong letters and spaces in them, so how they begin must do, with
 # a digit or mixed capitals soon after, as pages about keys name the beginnings alone. A capital I may be read as l, 1 or |
 KEY_BEGINNINGS = re.compile(
-    r'\b(?:gh[pousr]_|github\s?_?\s?pat_|sk\s?-\s?(?:ant|proj)\s?-|g\s?l\s?pat\s?-|[sr]k[_ ](?:[Ll]ive|[Tt]est)[_ ]|x[o0]{1,2}x[a-z]\s?-'
+    r'\b(?:gh[pousr]_|github\s?_?\s?pat_|g\s?l\s?pat\s?-|[sr]k[_ ](?:[Ll]ive|[Tt]est)[_ ]|x[o0]{1,2}x[a-z]\s?-'
     r'|npm_|hf_|SG\.|do[opr]_v1_|whsec_|shp(?:at|ca|pa|ss)_)'
     r'(?:\s?(?=\S{0,12}\d|[^\s_(=]{20})|(?=\S{0,12}(?:[a-z][A-Z]|[A-Z]{2})))(?:\S\s?){4}'
     r'|\bey(?: ?[J3] ?|[})\]|])(?=\w{0,12}(?:\d|[a-z][A-Z]|[A-Z]{2}))\w{6}'
+    r'|\bsk\s?-\s?(?:ant|proj)\s?-(?=[\S ]{0,14}(?:\d|[a-z][A-Z]|[A-Z]{2}))'
     r'|\bsk-[A-Za-z0-9]{16}|\bAK[I1l|T]{1,2}A[A-Z0-9]{6}|\bA[KS][I1l|T]{1,2}A(?:[A-Z0-9]{8}|\s?(?=[A-Z]{0,9}\d)[A-Z0-9]{6})|\bA[I1l|T]{1,2}za\s?[S5$]\s?[yYvV]'
     r'|\bAP[I1lL|][_-]?KEY\s*[=:]\s*\S{6}|\bpypi-Ag|\bAGE-SECRET-KEY-1')
 
