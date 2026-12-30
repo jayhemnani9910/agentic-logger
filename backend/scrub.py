@@ -96,9 +96,10 @@ def scrub(apply: bool = False, remove_images: bool = True) -> dict:
                     event.embedding = db.null()
                 found['activity'].append(event.id)
         for event in _in_steps(CommandEvent, apply):
-            if _scrub_fields(event, ('command', 'working_directory'), filter_command):
-                if event.command == SENSITIVE_PLACEHOLDER:
-                    event.embedding = db.null()
+            scrubbed = _scrub_fields(event, ('command',), filter_command)
+            if scrubbed:
+                event.embedding = db.null()
+            if _scrub_fields(event, ('working_directory',)) or scrubbed:
                 # Tags the summary queue made from the command
                 metadata = _metadata_dict(event.event_metadata)
                 if metadata.pop('command_tags', None) is not None:

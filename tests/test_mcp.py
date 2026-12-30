@@ -242,3 +242,9 @@ def test_mcp_hides_a_misread_key_from_an_older_picture(monkeypatch):
             'text': 'Your new key\nghp_aB3dE5f67hI9KL ImN2pQ4rS6tUBVWOxY22A4'}
     event, = mcp_server.as_reply([item], 5)['events']
     assert event['text'] == '[SENSITIVE_CONTENT_FILTERED]'
+
+
+def test_mcp_hides_the_lines_of_a_key_saved_before_the_filter_knew_them():
+    line = 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gt'
+    item = {'type': 'command', 'timestamp': 'x', 'text': line, 'folder': '/repo', 'exit_code': 0}
+    assert mcp_server.as_reply([item], 5)['events'][0]['text'] == '[SENSITIVE_CONTENT_FILTERED]'

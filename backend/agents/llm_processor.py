@@ -116,6 +116,8 @@ Summary:"""
                     try:
                         # Without this it asks huggingface.co at each start, for minutes when there is no network
                         self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2', local_files_only=True)
+                        if self.embedding_model.max_seq_length != 256:
+                            raise OSError('Downloaded without its settings, as the network came back halfway')
                     except Exception:  # Not downloaded yet, or not all of it
                         self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
             

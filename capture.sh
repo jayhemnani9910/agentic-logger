@@ -66,6 +66,9 @@ if OTHER=$(pgrep -u "$(id -u)" -f 'python[^ ]* (-u )?local_agent_runner\.py$' | 
     exit 75
 fi
 
+# The autostart service may get here at the same time, and two installs at once break each other
+exec 9< backend/requirements.txt
+flock 9
 # First run, or requirements changed since the last install
 if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed ]; then
     echo "Installing capture dependencies (a few minutes the first time)..."
@@ -83,6 +86,7 @@ if [ ! -x .venv/bin/python ] || [ backend/requirements.txt -nt .venv/.installed 
     "${PIP[@]}" -r backend/requirements.txt
     touch .venv/.installed
 fi
+exec 9<&-
 
 # Unbuffered, so warnings show at once in the system log too
 exec .venv/bin/python -u local_agent_runner.py

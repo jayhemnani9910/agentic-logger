@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
-# Exit status the autostart service does not restart after, see capture.sh
+# The same exit status as in capture.sh
 ALREADY_RUNNING = 75
 
 # Add backend to path

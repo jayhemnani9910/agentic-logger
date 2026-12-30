@@ -68,6 +68,7 @@ SENSITIVE_PATTERNS = [
         r"\bbearer\s+[a-z0-9._~+/-]{10,}",
         r"\bauthorization[\"']?\s*[:=]\s*[\"']?(?:basic|token|digest|apikey)\s+\S+",
         r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----",
+        r"\bPrivate-Lines:\s*\d",  # PuTTY
         r"\b(credit card|ssn|social security)\b",
         r"\b(sk-[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{36}|github_pat_[a-z0-9_]{20,}|A[KS]IA[0-9A-Z]{16})\b",
         # Stripe, Slack, GitLab, Google, npm, Hugging Face, SendGrid, PyPI
@@ -102,8 +103,9 @@ CARD_NUMBER = re.compile(r'(?<![\w.-])(?:[2-6]\d{3}(?:(?: ?\d{4}){3}|(?:-\d{4}){
                          r'|3[47]\d{2}(?: ?\d{6} ?|-\d{6}-)\d{5})(?![\w-]|\.\d)')
 
 
-# A line of a key pasted into the terminal: a bash without the hook writes each line to its history like a command
-KEY_LINE = re.compile(r'(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z0-9+/=]{48,80}')
+# A line of a key pasted into the terminal: a bash without the hook writes each line to its history like a command.
+# Not the path of a program
+KEY_LINE = re.compile(r'(?!/[a-z]+/)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z0-9+/=]{48,80}')
 
 
 def _has_card_number(text: str) -> bool:
